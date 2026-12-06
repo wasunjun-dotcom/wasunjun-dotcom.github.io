@@ -62,7 +62,16 @@ function stringWindow(mod){
   const hmax = Math.floor(smax/2), hmin = Math.ceil(smin/2);
   return hmax >= hmin && hmax >= 1 ? {smin, smax, hmin, hmax, iv} : null;
 }
+// วางแผงทั้งแนวตั้งและแนวนอน แล้วใช้แบบที่เลือก (A = อัตโนมัติ เลือกแบบที่วางได้มากกว่า)
 function layoutArea(a, mod, exs, P, win){
+  const M = MOUNT[a.mount] || MOUNT.metal, o = a.orient || M.orient;
+  const run = x => layoutOne({...a, orient:x}, mod, exs, P, win);
+  const lp = run('P'), ll = run('L');
+  const use = o === 'L' ? ll : o === 'P' ? lp : (ll.mods.length > lp.mods.length ? ll : lp);
+  use.a = a; use.orient = use === ll ? 'L' : 'P'; use.alt = {P:lp.mods.length, L:ll.mods.length};
+  return use;
+}
+function layoutOne(a, mod, exs, P, win){
   const M = MOUNT[a.mount] || MOUNT.metal;
   const poly = a.pts.map(P.xy);
   // ทิศที่แผงหัน: auto = ตั้งฉากกับขอบที่ยาวที่สุด เลือกด้านที่หันไปทางใต้
@@ -538,8 +547,8 @@ function renderForms(){
     const yn = (k, lab) => sel(`area.${a.id}.${k}`, ao(a, k), lab, [['1','มี'],['0','ไม่มี']]);
     return `<div class="${cls}">${head}<div class="grid">
       ${sel(`area.${a.id}.mount`, a.mount, 'รูปแบบติดตั้ง', Object.entries(MOUNT).map(([k, m]) => [k, m.name]))}
+      <div class="full orient">${sel(`area.${a.id}.orient`, a.orient, 'วางแผงแนวไหน', [['P',`แนวตั้ง (Portrait) — ด้านยาวตามแนวลาด${lay ? ` · ${lay.alt.P} แผง` : ''}`],['L',`แนวนอน (Landscape) — ด้านยาวตามแนวสัน${lay ? ` · ${lay.alt.L} แผง` : ''}`],['A',`อัตโนมัติ — เลือกแบบที่ได้แผงมากกว่า${lay && a.orient === 'A' ? ` (ใช้${lay.orient === 'L' ? 'แนวนอน' : 'แนวตั้ง'})` : ''}`]])}</div>
       ${num(`area.${a.id}.tilt`, a.tilt, a.mount === 'metal' ? 'ความชันหลังคา (°)' : 'มุมเอียงแผง (°)', '1')}
-      ${sel(`area.${a.id}.orient`, a.orient, 'วางแผง', [['P','แนวตั้ง (Portrait)'],['L','แนวนอน (Landscape)']])}
       ${g ? '' : sel(`area.${a.id}.group`, ao(a, 'group'), 'การจัดกลุ่มแผง', [['string','กลุ่มละ 1 สตริง (คู่ 2 แถว จากสันลงชายคา)'],['grid','วางเต็มพื้นที่']])}
       ${grp ? num(`area.${a.id}.sgap`, ao(a, 'sgap'), 'ระยะห่างระหว่างกลุ่มสตริง (ม.)', '0.1', 'min="0"') : ''}
       ${g ? num(`area.${a.id}.rows`, a.rows, 'แผงซ้อนต่อโต๊ะ', '1', 'min="1" max="4"') : grp ? '' : num(`area.${a.id}.walk`, a.walk, 'ทางเดินทุก ๆ (แถว, 0=ไม่มี)', '1', 'min="0"')}
@@ -594,7 +603,7 @@ function renderResults(){
   for (const L of r.areas || []){ const el = document.getElementById('res-' + L.a.id); if (!el) continue;
     const on = L.mods.filter(m => m.on).length;
     const nb = L.blockMode ? new Set(L.mods.filter(m => m.on).map(m => m.blk)).size : 0, fl = L.feat.len;
-    el.textContent = `${fmtArea(L.m2)} · วางได้ ${L.mods.length} แผง (ใช้ ${on}${nb ? ` = ${nb} กลุ่มสตริง` : ''}) = ${fmt(on*mod.wp/1000,2)} kWp · แผงหันทิศ${dirName(L.face)} ${fmt(L.face)}°`
+    el.textContent = `${fmtArea(L.m2)} · ${L.orient === 'L' ? 'แนวนอน' : 'แนวตั้ง'} วางได้ ${L.mods.length} แผง (ใช้ ${on}${nb ? ` = ${nb} กลุ่มสตริง` : ''}) = ${fmt(on*mod.wp/1000,2)} kWp · แผงหันทิศ${dirName(L.face)} ${fmt(L.face)}°`
       + (L.faceN != null ? ` และ${dirName(L.faceN)} ${fmt(L.faceN)}°` : '')
       + (fl.walk ? ` · ทางเดิน ${fmt(fl.walk,1)} ม.` : '') + (fl.tray ? ` · รางสายไฟ ${fmt(fl.tray,1)} ม.` : '') + (fl.guard ? ` · ราวกันตก ${fmt(fl.guard,1)} ม.` : ''); }
   $('#stats').innerHTML = r.N ? `<span><b>${fmt(r.kwp,2)}</b> kWp</span><span><b>${fmt(r.N)}</b> แผง</span><span>${esc(sys.iv.name)} × <b>${sys.n}</b></span><span>≈ <b>${fmt(r.kwh/1000,1)}</b> MWh/ปี</span>`
@@ -610,7 +619,7 @@ document.addEventListener('change', e => {
   else if (root === 'area'){ const a = S.areas.find(x => x.id === k1); if (!a) return; a[k2] = v;
     if (k2 === 'mount'){ const M = MOUNT[v]; Object.assign(a, {tilt:M.tilt, orient:M.orient, rows:M.rows, setback:M.setback, height:M.height, walk:M.walk, sun:M.sun});
       ['group','sgap','ridge','ridgeSb','wk','pipe','tray','guard'].forEach(k => delete a[k]); }
-    structural = ['mount','face','group','ridge'].includes(k2); }
+    structural = ['mount','face','group','ridge','orient'].includes(k2); }
   else if (root === 'proj'){ S[k1] = v; structural = true; }
   compute(); if (structural) renderForms(); else renderResults();
 });

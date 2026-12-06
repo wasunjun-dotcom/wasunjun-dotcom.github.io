@@ -31,6 +31,7 @@ label.f{display:block;font-size:13px;color:var(--mute)}
 label.f>input,label.f>select{margin-top:2px;color:var(--ink)}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px}
 .grid .full{grid-column:1/-1}
+.grid .orient select{font-weight:600;border-color:#f59e0b;background:#fffbeb}
 #search{display:flex;gap:6px;padding:8px;background:#fff}
 #search input{flex:1}
 #search button{background:var(--blue);color:#fff;white-space:nowrap}#search #gps{background:#e6edf5;color:var(--ink)}
