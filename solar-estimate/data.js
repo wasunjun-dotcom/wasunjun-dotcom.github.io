@@ -49,6 +49,37 @@ window.ROOF_SPEC = {
   traySup:1.5                      // ขายึดรางทุก 1.5 ม.
 };
 
+// สีและสัญลักษณ์ของอุปกรณ์ — ใช้ชุดเดียวกันทั้งแผนที่ ภาพผัง ภาพ 3D คำอธิบายสัญลักษณ์ และรายงาน
+// c = สีหลัก, c2 = สีไล่เฉด, svg = สัญลักษณ์ 24×24
+window.EQUIP = (() => {
+  const S = b => `<svg viewBox="0 0 24 24" width="24" height="24" xmlns="http://www.w3.org/2000/svg">${b}</svg>`;
+  const E = {
+    area:  {name:'พื้นที่ติดตั้ง', c:'#f5c518', c2:'#ffe27a'},
+    pv:    {name:'แผงโซลาร์', c:'#1f4ea8', c2:'#4f8df5'},
+    ex:    {name:'สิ่งกีดขวาง (ช่องแสง ถังน้ำ ห้องเครื่อง)', c:'#e0484f', c2:'#ff8a8f'},
+    walk:  {name:'ทางเดินเหล็กฉีก XS-32', c:'#9aa6b2', c2:'#dfe5ea'},
+    tray:  {name:'รางสายไฟ HDG 100×100', c:'#f08c00', c2:'#ffc061'},
+    pipe:  {name:'ท่อน้ำล้างแผง PPR ¾"', c:'#0ea5c6', c2:'#67e3f9'},
+    guard: {name:'ราวกันตก (เสาทุก 3 ม.)', c:'#d62f5b', c2:'#ff7aa0'},
+    inv:   {name:'อินเวอร์เตอร์', c:'#7c4dff', c2:'#b9a2ff'},
+    mdb:   {name:'ตู้ไฟ MDB / ตู้ AC', c:'#55606e', c2:'#9aa6b2'}
+  };
+  const G = (k, c, c2) => `<defs><linearGradient id="g-${k}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c2}"/><stop offset="1" stop-color="${c}"/></linearGradient></defs>`;
+  const body = {
+    area:  c => `<path d="M4 6 L19 3 L21 18 L6 21 Z" fill="${c}22" stroke="${c}" stroke-width="2" stroke-dasharray="3 2" stroke-linejoin="round"/>`,
+    pv:    (c, g) => `<rect x="3" y="4" width="18" height="16" rx="1.5" fill="${g}" stroke="${c}" stroke-width="1.2"/><path d="M9 4v16M15 4v16M3 9.3h18M3 14.6h18" stroke="#fff" stroke-opacity=".75" stroke-width="1"/>`,
+    ex:    (c, g) => `<rect x="4" y="4" width="16" height="16" rx="2" fill="${g}" stroke="${c}" stroke-width="1.2"/><path d="M8 8l8 8M16 8l-8 8" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>`,
+    walk:  (c, g) => `<rect x="2" y="8" width="20" height="8" rx="1" fill="${g}" stroke="${c}" stroke-width="1.2"/><path d="M4 12l2-3 2 3 2-3 2 3 2-3 2 3 2-3 2 3M4 12l2 3 2-3 2 3 2-3 2 3 2-3 2 3 2-3" fill="none" stroke="${c}" stroke-width=".9"/>`,
+    tray:  (c, g) => `<path d="M3 7v10h18V7" fill="none" stroke="${c}" stroke-width="2.4" stroke-linejoin="round"/><path d="M3 17h18v-2H3z" fill="${g}"/><circle cx="8" cy="13.5" r="1.8" fill="#222"/><circle cx="12" cy="13.5" r="1.8" fill="#b02020"/><circle cx="16" cy="13.5" r="1.8" fill="#222"/>`,
+    pipe:  (c, g) => `<rect x="2" y="9" width="15" height="5" rx="2.5" fill="${g}" stroke="${c}" stroke-width="1"/><path d="M15 8h4v8" fill="none" stroke="${c}" stroke-width="2.4" stroke-linecap="round"/><path d="M19 18.5c0 1.2-.9 2-1.6 2s-1.6-.8-1.6-2c0-1 1.6-3 1.6-3s1.6 2 1.6 3z" fill="${c}"/>`,
+    guard: (c, g) => `<path d="M3 7h18M3 12.5h18" stroke="${g}" stroke-width="2.4" stroke-linecap="round"/><path d="M4 6v14M12 6v14M20 6v14" stroke="${c}" stroke-width="2.4" stroke-linecap="round"/>`,
+    inv:   (c, g) => `<rect x="4" y="3" width="16" height="18" rx="2.5" fill="${g}" stroke="${c}" stroke-width="1.2"/><path d="M7 12c1.2-3 2.6-3 3.8 0s2.6 3 3.8 0 2.2-2.4 2.6-1" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="17.5" r="1.2" fill="#fff"/>`,
+    mdb:   (c, g) => `<rect x="5" y="2.5" width="14" height="19" rx="1.5" fill="${g}" stroke="${c}" stroke-width="1.2"/><path d="M12 2.5v19" stroke="#fff" stroke-opacity=".7"/><path d="M8 9h2M14 9h2" stroke="#fff" stroke-width="1.6"/><path d="M12.6 12l-1.6 3h2l-1.6 3" fill="none" stroke="#ffd400" stroke-width="1.3"/>`
+  };
+  for (const k in E) E[k].svg = S(G(k, E[k].c, E[k].c2) + body[k](E[k].c, `url(#g-${k})`));
+  return E;
+})();
+
 // สาย CV (Cu) ทนกระแสโดยประมาณ (A) เดินในราง/ท่อ และความต้านทาน (Ω/km)
 window.CABLES = [
   [4,30,4.61],[6,39,3.08],[10,53,1.83],[16,71,1.15],[25,94,0.727],[35,117,0.524],[50,142,0.387],

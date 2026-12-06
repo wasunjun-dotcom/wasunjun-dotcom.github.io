@@ -445,6 +445,21 @@ L.control.layers(null, {'ชื่อสถานที่':labels}, {position:'
 L.control.scale({imperial:false, maxWidth:160}).addTo(map);
 const mapRO = new ResizeObserver(() => map.invalidateSize()); mapRO.observe(document.getElementById('map'));
 const gAreas = L.layerGroup().addTo(map), gMods = L.layerGroup().addTo(map), gEdit = L.layerGroup().addTo(map), gDraw = L.layerGroup().addTo(map);
+// คำอธิบายสัญลักษณ์ (สี + สัญลักษณ์ของอุปกรณ์แต่ละชนิด)
+const EQ = window.EQUIP;
+const legendKeys = (extra = []) => { const k = []; if (S.areas.some(a => a.kind === 'pv')) k.push('area');
+  if (R?.mods?.some(m => m.on)) k.push('pv'); if (S.areas.some(a => a.kind === 'ex')) k.push('ex');
+  for (const f of ['walk','tray','pipe','guard']) if (R?.areas?.some(L => L.feat?.[f])) k.push(f);
+  return [...k, ...extra]; };
+let svgN = 0;   // id ของ gradient ต้องไม่ซ้ำ (ถ้าซ้ำกับ svg ที่ถูกซ่อน สีจะหาย)
+const legendHtml = keys => keys.map(k => `<span class="lg"><i>${EQ[k].svg.replaceAll(`g-${k}`, `g-${k}-${++svgN}`)}</i>${esc(EQ[k].name)}</span>`).join('');
+const legendCtl = L.control({position:'bottomleft'});
+legendCtl.onAdd = () => { const d = L.DomUtil.create('div', 'legend'); d.id = 'mapLegend'; L.DomEvent.disableClickPropagation(d);
+  d.addEventListener('click', () => d.classList.toggle('min')); return d; };
+legendCtl.addTo(map);
+function drawLegend(){ const d = $('#mapLegend'); if (!d) return; const k = legendKeys();
+  d.innerHTML = k.length ? `<b>สัญลักษณ์</b>${legendHtml(k)}` : ''; d.style.display = k.length ? '' : 'none';
+  const l3 = $('#d3legend'); if (l3) l3.innerHTML = legendHtml(legendKeys(R?.sys ? ['inv','mdb'] : [])); }
 map.on('moveend', () => { const c = map.getCenter(); S.center = [c.lat, c.lng]; S.zoom = map.getZoom(); updateEarth(); save(); });
 function updateEarth(){ const c = map.getCenter(); $('#gearth').href = `https://earth.google.com/web/@${c.lat.toFixed(6)},${c.lng.toFixed(6)},30a,250d,35y,0h,0t,0r`; }
 
@@ -453,7 +468,7 @@ function startDraw(kind){ drawing = {kind, pts:[]}; map.doubleClickZoom.disable(
 function endDraw(){ drawing = null; gDraw.clearLayers(); map.doubleClickZoom.enable(); document.body.classList.remove('drawing'); $('#hint').classList.add('hide'); }
 function renderDraw(){
   gDraw.clearLayers(); if (!drawing) return;
-  const col = drawing.kind === 'ex' ? '#ff5a5a' : '#ffd400', p = drawing.pts;
+  const col = drawing.kind === 'ex' ? EQ.ex.c : EQ.area.c, p = drawing.pts;
   if (p.length > 1) L.polyline(p, {color:col, weight:3, dashArray:'6 4', interactive:false}).addTo(gDraw);
   p.forEach((q, i) => L.circleMarker(q, {radius:i ? 6 : 9, color:'#fff', weight:2, fillColor:col, fillOpacity:1}).addTo(gDraw)
     .on('click', ev => { L.DomEvent.stopPropagation(ev); if (i === 0 && p.length >= 3) finishDraw(); }));
@@ -480,7 +495,7 @@ function drawAreas(){
   gAreas.clearLayers(); gEdit.clearLayers();
   for (const a of S.areas){
     const pv = a.kind === 'pv', sel = a.id === selId;
-    const pg = L.polygon(a.pts, {color:pv ? '#ffd400' : '#ff5a5a', weight:sel ? 3.5 : 2, fillOpacity:pv ? 0.06 : 0.3, dashArray:pv ? null : '5 4'}).addTo(gAreas);
+    const pg = L.polygon(a.pts, {color:pv ? EQ.area.c : EQ.ex.c, weight:sel ? 3.5 : 2, fillOpacity:pv ? 0.06 : 0.3, dashArray:pv ? null : '5 4'}).addTo(gAreas);
     pg.on('click', ev => { if (drawing) return; L.DomEvent.stopPropagation(ev); selId = a.id; drawAreas(); renderForms(); });
     polys[a.id] = pg;
     if (sel) editHandles(a, pg);
@@ -500,11 +515,11 @@ function editHandles(a, pg){
   });
 }
 // งานเสริมบนหลังคา: [ชนิด, จุด xy, ปิดรูป?, สี, ความหนาเส้น(px), เส้นประ]
-const FEAT_STYLE = {guard:['#e74c3c', 2.5, null], walk:['#c9ced4', 6, null], tray:['#ff9f1a', 3.5, null], pipe:['#22c55e', 2.5, '6 4']};
+const FEAT_STYLE = {guard:[EQ.guard.c, 2.5, '2 5'], walk:[EQ.walk.c2, 6, null], tray:[EQ.tray.c, 3.5, null], pipe:[EQ.pipe.c, 2.5, '6 4']};
 const featList = Lr => ['guard','walk','tray','pipe'].filter(k => Lr.feat[k]).map(k => ({k, pts:Lr.feat[k], closed:k === 'guard', st:FEAT_STYLE[k]}));
 function drawMods(){
   gMods.clearLayers(); if (!R) return;
-  for (const m of R.mods) L.polygon(m.ll, {interactive:false, weight:0.6, color:m.on ? '#cfe3ff' : '#999', fillColor:m.on ? '#1f4ea8' : '#777', fillOpacity:m.on ? 0.85 : 0.35}).addTo(gMods);
+  for (const m of R.mods) L.polygon(m.ll, {interactive:false, weight:0.6, color:m.on ? '#cfe3ff' : '#999', fillColor:m.on ? EQ.pv.c : '#777', fillOpacity:m.on ? 0.85 : 0.35}).addTo(gMods);
   for (const Lr of R.areas) for (const f of featList(Lr)){ const ll = f.pts.map(R.P.ll), o = {interactive:false, color:f.st[0], weight:f.st[1], dashArray:f.st[2], opacity:0.95};
     (f.closed ? L.polygon(ll, {...o, fill:false}) : L.polyline(ll, o)).addTo(gMods); }
 }
@@ -728,25 +743,36 @@ window.satCanvas = async (b, maxPx) => {
 };
 async function layoutImage(){
   if (!S.areas.length) return null;
-  const b = bboxLL(15), sat = await satCanvas(b, 1800), ex = {w:sat.cv.width, h:sat.cv.height}, cv = document.createElement('canvas'); cv.width = ex.w; cv.height = ex.h + 70;
-  const g = cv.getContext('2d'), X = sat.X, Y = sat.Y;
+  // ขยายภาพให้กว้างอย่างน้อย 1600 px เพื่อให้เส้นและคำอธิบายสัญลักษณ์คมชัดเท่ากันทุกขนาดพื้นที่
+  const b = bboxLL(15), sat = await satCanvas(b, 1800), k = Math.max(1, 1600/sat.cv.width);
+  const ex = {w:Math.round(sat.cv.width*k), h:Math.round(sat.cv.height*k)}, cv = document.createElement('canvas'); cv.width = ex.w; cv.height = ex.h;
+  const g = cv.getContext('2d'), X = p => sat.X(p)*k, Y = p => sat.Y(p)*k; sat.mpp /= k;
   g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
-  if (sat.ok) g.drawImage(sat.cv, 0, 0); else { g.fillStyle = '#e8edf3'; g.fillRect(0, 0, ex.w, ex.h); }
+  if (sat.ok) g.drawImage(sat.cv, 0, 0, ex.w, ex.h); else { g.fillStyle = '#e8edf3'; g.fillRect(0, 0, ex.w, ex.h); }
   const path = pts => { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(X(p), Y(p)) : g.moveTo(X(p), Y(p))); g.closePath(); };
-  for (const a of S.areas){ path(a.pts); g.lineWidth = 3; g.strokeStyle = a.kind === 'pv' ? '#ffd400' : '#ff5a5a'; g.fillStyle = a.kind === 'pv' ? '#ffd40018' : '#ff5a5a55'; g.fill(); g.stroke(); }
-  for (const m of R?.mods || []){ if (!m.on) continue; path(m.ll); g.fillStyle = '#1f4ea8e0'; g.fill(); g.lineWidth = 0.8; g.strokeStyle = '#cfe3ff'; g.stroke(); }
+  for (const a of S.areas){ path(a.pts); g.lineWidth = 3; g.strokeStyle = a.kind === 'pv' ? EQ.area.c : EQ.ex.c; g.fillStyle = a.kind === 'pv' ? EQ.area.c + '18' : EQ.ex.c + '66'; g.fill(); g.stroke(); }
+  for (const m of R?.mods || []){ if (!m.on) continue; path(m.ll); g.fillStyle = EQ.pv.c + 'e0'; g.fill(); g.lineWidth = 0.8; g.strokeStyle = '#cfe3ff'; g.stroke(); }
   for (const Lr of R?.areas || []) for (const f of featList(Lr)){ const ll = f.pts.map(R.P.ll);
     g.beginPath(); ll.forEach((p, i) => i ? g.lineTo(X(p), Y(p)) : g.moveTo(X(p), Y(p))); if (f.closed) g.closePath();
-    g.strokeStyle = f.st[0]; g.lineWidth = f.k === 'walk' ? Math.max(3, 0.4/sat.mpp) : f.st[1]*1.5; g.setLineDash(f.st[2] ? [10, 7] : []); g.stroke(); g.setLineDash([]); }
-  // scale bar + north + caption
-  const mpp = sat.mpp, nice = [5,10,20,50,100,200,500].find(v => v/mpp > ex.w*0.12) || 500, bw = nice/mpp;
-  g.fillStyle = '#fff'; g.fillRect(0, ex.h, cv.width, 70); g.fillStyle = '#16202c'; g.font = '600 22px Sarabun, sans-serif';
-  g.fillRect(20, ex.h+20, bw, 8); g.fillText(`${nice} ม.`, 30 + bw, ex.h+32);
-  g.fillText(`${S.name} · ${R?.N ? `${fmt(R.N)} แผง · ${fmt(R.kwp,2)} kWp` : ''} · ภาพ: Esri World Imagery`, 20, ex.h+60);
-  g.save(); g.translate(ex.w-40, 50); g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 2;
-  g.beginPath(); g.moveTo(0, -26); g.lineTo(12, 14); g.lineTo(0, 6); g.lineTo(-12, 14); g.closePath(); g.fill(); g.stroke();
-  g.fillStyle = '#fff'; g.font = '700 22px sans-serif'; g.fillText('N', -8, 38); g.restore();
-  try { return cv.toDataURL('image/jpeg', 0.9); } catch(e){ return null; }
+    g.strokeStyle = f.st[0]; g.lineWidth = f.k === 'walk' ? Math.max(3, 0.4/sat.mpp) : f.st[1]*1.5; g.setLineDash(f.st[2] ? f.st[2].split(' ').map(v => v*2) : []); g.stroke(); g.setLineDash([]); }
+  // แถบล่าง: มาตราส่วน + คำอธิบายสัญลักษณ์ + ชื่อโครงการ
+  const keys = legendKeys(), CW = 510, cols = Math.max(1, Math.floor((ex.w - 20)/CW)), lgRows = Math.ceil(keys.length/cols), foot = 84 + lgRows*48;
+  const out = document.createElement('canvas'); out.width = ex.w; out.height = ex.h + foot; const o = out.getContext('2d');
+  o.drawImage(cv, 0, 0, ex.w, ex.h, 0, 0, ex.w, ex.h);
+  const gr = o.createLinearGradient(0, ex.h, ex.w, ex.h + foot); gr.addColorStop(0, '#0b1d3a'); gr.addColorStop(0.6, '#13386e'); gr.addColorStop(1, '#0e6e8c');
+  o.fillStyle = gr; o.fillRect(0, ex.h, ex.w, foot); o.fillStyle = '#e9c46a'; o.fillRect(0, ex.h, ex.w, 4);
+  const imgs = await Promise.all(keys.map(k => loadImg('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(EQ[k].svg))));
+  o.font = '600 24px Sarabun, sans-serif'; o.textBaseline = 'middle';
+  keys.forEach((k, i) => { const x = 20 + (i % cols)*CW, y = ex.h + 36 + Math.floor(i/cols)*48;
+    o.fillStyle = '#ffffff'; o.beginPath(); o.roundRect ? o.roundRect(x, y - 19, 38, 38, 8) : o.rect(x, y - 19, 38, 38); o.fill();
+    if (imgs[i]) o.drawImage(imgs[i], x + 3, y - 16, 32, 32); o.fillStyle = '#fff'; o.fillText(EQ[k].name, x + 50, y, CW - 60); });
+  const mpp = sat.mpp, nice = [5,10,20,50,100,200,500].find(v => v/mpp > ex.w*0.12) || 500, bw = nice/mpp, yb = ex.h + foot - 30;
+  o.fillStyle = '#e9c46a'; o.fillRect(20, yb - 4, bw, 8); o.fillStyle = '#fff'; o.fillText(`${nice} ม.`, 30 + bw, yb);
+  o.textAlign = 'right'; o.fillText(`${S.name} · ${R?.N ? `${fmt(R.N)} แผง · ${fmt(R.kwp,2)} kWp` : ''} · ภาพ: Esri World Imagery`, ex.w - 20, yb); o.textAlign = 'left';
+  o.save(); o.translate(ex.w-40, 50); o.fillStyle = '#fff'; o.strokeStyle = '#000'; o.lineWidth = 2;
+  o.beginPath(); o.moveTo(0, -26); o.lineTo(12, 14); o.lineTo(0, 6); o.lineTo(-12, 14); o.closePath(); o.fill(); o.stroke();
+  o.fillStyle = '#fff'; o.font = '700 22px sans-serif'; o.textBaseline = 'alphabetic'; o.fillText('N', -8, 38); o.restore();
+  try { return out.toDataURL('image/jpeg', 0.9); } catch(e){ return null; }
 }
 $('#png2d').onclick = async () => { const u = await layoutImage(); if (!u) return toast('ยังไม่มีพื้นที่'); download(fname('jpg'), await (await fetch(u)).blob()); };
 
@@ -757,24 +783,33 @@ $('#report').onclick = async () => {
   const img2 = await layoutImage(), img3 = window.V3 ? await V3.snap(R, S) : null;
   const r = R, sys = r.sys, mod = getMod(), rows = boqRows(); let i = 0;
   const c = S.areas.flatMap(a => a.pts), lat = c.reduce((s,p) => s+p[0], 0)/c.length, lng = c.reduce((s,p) => s+p[1], 0)/c.length;
-  $('#print').innerHTML = `<h1>ประเมินระบบโซลาร์เบื้องต้น — ${esc(S.name)}</h1>
-    <div>${esc(S.customer)} · วันที่ ${new Date().toLocaleDateString('th-TH', {dateStyle:'long'})} · พิกัด ${lat.toFixed(6)}, ${lng.toFixed(6)} · Solar estimated by Wasun.j</div>
-    <h2>สรุประบบ</h2><table><tbody>
+  const T0 = boqTotals(rows);
+  $('#print').innerHTML = `<div class="rp-cover"><div class="rp-brand">SOLAR ESTIMATED BY WASUN.J</div>
+      <h1>ข้อเสนอระบบโซลาร์เซลล์เบื้องต้น</h1><div class="rp-proj">${esc(S.name)}</div>
+      <div class="rp-meta">${S.customer ? esc(S.customer) + ' · ' : ''}วันที่ ${new Date().toLocaleDateString('th-TH', {dateStyle:'long'})} · พิกัด ${lat.toFixed(6)}, ${lng.toFixed(6)}</div></div>
+    <div class="rp-kpi">
+      <div><b>${fmt(r.kwp,2)}</b><span>kWp กำลังติดตั้ง</span></div>
+      <div><b>${fmt(r.N)}</b><span>แผง × ${mod.wp} W</span></div>
+      <div><b>${sys.n}</b><span>${esc(sys.iv.name)}</span></div>
+      <div><b>${fmt(r.kwh/1000,1)}</b><span>MWh/ปี โดยประมาณ</span></div>
+      <div class="gold"><b>${fmt(T0.grand/1e6,2)}</b><span>ล้านบาท รวม VAT</span></div></div>
+    <h2>สรุประบบ</h2><table class="rp-sum"><tbody>
     <tr><th>กำลังติดตั้ง</th><td>${fmt(r.kwp,2)} kWp (${fmt(r.N)} แผง × ${mod.wp} W, ${esc(mod.name)})</td></tr>
     <tr><th>อินเวอร์เตอร์</th><td>${esc(sys.iv.brand)} ${esc(sys.iv.name)} × ${sys.n} เครื่อง (${fmt(sys.n*sys.iv.ac)} kW AC, DC/AC ${fmt(sys.ratio,2)})</td></tr>
     <tr><th>การต่อสตริง</th><td>${sys.st} สตริง × ${strTxt(sys)} แผง · Voc(${S.cfg.tmin}°C) ${fmt(sys.s*sys.vocC)} V · Vmp(${S.cfg.tcell}°C) ${fmt(sys.sLo*sys.vmpH)} V</td></tr>
     <tr><th>พลังงานโดยประมาณ</th><td>${fmt(r.kwh)} kWh/ปี (${fmt(S.cfg.yield)} kWh/kWp/ปี ปรับตามทิศ)</td></tr>
     ${r.areas.map(L => `<tr><th>${esc(L.a.name)}</th><td>${esc(MOUNT[L.a.mount].name)} · ${fmtArea(L.m2)} · ${L.mods.filter(m => m.on).length} แผง · เอียง ${L.a.tilt}° หันทิศ${dirName(L.face)} (${fmt(L.face)}°)</td></tr>`).join('')}
-    </tbody></table>${r.warn.map(w => `<p>⚠ ${esc(w)}</p>`).join('')}
+    </tbody></table>${r.warn.map(w => `<p class="rp-warn">⚠ ${esc(w)}</p>`).join('')}
     ${img2 ? `<h2>ผังวางแผงบนภาพดาวเทียม</h2><img src="${img2}" alt="ผังวางแผง">` : ''}
-    ${img3 ? `<h2 class="pg">ภาพจำลอง 3 มิติ</h2><img src="${img3}" alt="ภาพ 3 มิติ">` : ''}
-    <h2 class="pg">รายการอุปกรณ์และราคาประมาณการ (BOQ)</h2><table><thead><tr><th>#</th><th>รายการ</th><th>รายละเอียด</th><th>จำนวน</th><th>หน่วย</th><th>ราคา/หน่วย</th><th>รวม (บาท)</th></tr></thead><tbody>
-    ${rows.map(s => `<tr><th colspan="7">${esc(s.t)}</th></tr>` + s.items.map(it => `<tr><td>${++i}</td><td>${esc(it.name)}</td><td>${esc(it.spec)}${it.note ? ' · ' + esc(it.note) : ''}</td><td style="text-align:right">${fmt(it.qty, it.qty % 1 ? 1 : 0)}</td><td>${esc(it.unit)}</td><td style="text-align:right">${fmt(it.p)}</td><td style="text-align:right">${fmt(it.sum)}</td></tr>`).join('')
+    ${img3 ? `<h2 class="pg">ภาพจำลอง 3 มิติ</h2><img src="${img3}" alt="ภาพ 3 มิติ"><div class="rp-legend">${legendHtml(legendKeys(['inv','mdb']))}</div>` : ''}
+    <h2 class="pg">รายการอุปกรณ์และราคาประมาณการ (BOQ)</h2><table class="rp-boq"><thead><tr><th>#</th><th>รายการ</th><th>รายละเอียด</th><th>จำนวน</th><th>หน่วย</th><th>ราคา/หน่วย</th><th>รวม (บาท)</th></tr></thead><tbody>
+    ${rows.map(s => `<tr class="sec"><th colspan="7">${esc(s.t)}</th></tr>` + s.items.map(it => `<tr><td>${++i}</td><td>${esc(it.name)}</td><td>${esc(it.spec)}${it.note ? ' · ' + esc(it.note) : ''}</td><td style="text-align:right">${fmt(it.qty, it.qty % 1 ? 1 : 0)}</td><td>${esc(it.unit)}</td><td style="text-align:right">${fmt(it.p)}</td><td style="text-align:right">${fmt(it.sum)}</td></tr>`).join('')
       + `<tr><td colspan="6" style="text-align:right">รวม${esc(s.t.replace(/^\d+\.\s*/, ' '))}</td><td style="text-align:right"><b>${fmt(s.sum)}</b></td></tr>`).join('')}
     </tbody><tfoot>${(() => { const T = boqTotals(rows); return [['รวมต้นทุนทั้งหมด', T.cost], [`กำไรและค่าดำเนินการ ${T.mk}%`, T.sell - T.cost], [`ราคาขายก่อน VAT (${fmt(T.perWp,2)} บาท/Wp)`, T.sell], [`VAT ${T.vat}%`, T.tax], ['ราคารวมทั้งสิ้น', T.grand]]
-      .map(([a, b]) => `<tr><th colspan="6" style="text-align:right">${a}</th><th style="text-align:right">${fmt(b)}</th></tr>`).join(''); })()}</tfoot></table>
+      .map(([a, b], j, arr) => `<tr${j === arr.length - 1 ? ' class="grand"' : ''}><th colspan="6" style="text-align:right">${a}</th><th style="text-align:right">${fmt(b)}</th></tr>`).join(''); })()}</tfoot></table>
     <p style="font-size:10px;color:#666">ราคาเป็นราคาตลาดโดยประมาณ ${esc(window.PRICE_DATE)} ไม่รวม VAT ใช้ประเมินงบเบื้องต้น ต้องขอใบเสนอราคาจากผู้จำหน่ายก่อนเสนอราคาจริง</p>
-    <p style="font-size:10px;color:#666">เอกสารประเมินเบื้องต้นจากภาพดาวเทียม ระยะอาจคลาดเคลื่อน 0.5–2 ม. ต้องสำรวจหน้างาน ตรวจโครงสร้าง และออกแบบยืนยัน (PVsyst/แบบไฟฟ้า) ก่อนเสนอราคาจริง</p>`;
+    <p style="font-size:10px;color:#666">เอกสารประเมินเบื้องต้นจากภาพดาวเทียม ระยะอาจคลาดเคลื่อน 0.5–2 ม. ต้องสำรวจหน้างาน ตรวจโครงสร้าง และออกแบบยืนยัน (PVsyst/แบบไฟฟ้า) ก่อนเสนอราคาจริง</p>
+    <div class="rp-foot">Solar estimated by Wasun.j</div>`;
   setTimeout(() => window.print(), 300);
 };
 
@@ -811,7 +846,7 @@ function setTab(t){ tab = t; document.body.dataset.tab = t; document.querySelect
   if (t === 'boq') renderBoq(); }
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => setTab(b.dataset.t));
 
-function compute(){ R = calc(); drawAreas(); drawMods(); renderResults(); if (tab === 'boq') renderBoq(); if (tab === 'd3' && window.V3) V3.show(R, S); save(); }
+function compute(){ R = calc(); drawAreas(); drawMods(); drawLegend(); renderResults(); if (tab === 'boq') renderBoq(); if (tab === 'd3' && window.V3) V3.show(R, S); save(); }
 window.PWS = {get R(){ return R; }, get S(){ return S; }, compute, map};
 
 updateEarth(); compute(); renderForms();

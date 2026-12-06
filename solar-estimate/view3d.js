@@ -1,7 +1,7 @@
 // ภาพ 3 มิติ: พื้นภาพดาวเทียม + อาคารทรงกล่องตามเส้นที่ขีด + แผง (InstancedMesh) + อินเวอร์เตอร์
 window.V3 = (() => {
   let rnd, scene, cam, ctl, host, ground, satTex = null, satOn = true, key = '', box = null, buildNo = 0, satP = Promise.resolve();
-  const ok = () => window.THREE && THREE.OrbitControls;
+  const ok = () => window.THREE && THREE.OrbitControls, EQ = window.EQUIP;
   function init(){
     host = document.getElementById('d3host');
     rnd = new THREE.WebGLRenderer({antialias:true, preserveDrawingBuffer:true});
@@ -48,7 +48,7 @@ window.V3 = (() => {
     // modules
     const on = R.mods.filter(m => m.on), mod = R.mod;
     if (on.length){
-      const geo = new THREE.BoxGeometry(1, 0.04, 1), mat = new THREE.MeshStandardMaterial({color:0x1d3f7a, metalness:0.35, roughness:0.35});
+      const geo = new THREE.BoxGeometry(1, 0.04, 1), mat = new THREE.MeshStandardMaterial({color:EQ.pv.c, metalness:0.35, roughness:0.35});
       const inst = new THREE.InstancedMesh(geo, mat, on.length); inst.castShadow = true; inst.receiveShadow = true;
       const o = new THREE.Object3D(), Lmap = Object.fromEntries(R.areas.map(L => [L.a.id, L]));
       on.forEach((m, i) => { const L = Lmap[m.ai]; o.position.set(m.c[0], m.z, -m.c[1]); o.rotation.set(L.t, L.ang, 0, 'YXZ');
@@ -67,21 +67,21 @@ window.V3 = (() => {
       m.rotation.y = Math.atan2(dy, dx); m.castShadow = true; scene.add(m); };
     const RS = window.ROOF_SPEC || {guardPost:3, guardH:1.1};
     for (const L of R.areas){ const f = L.feat || {}, base = +L.a.height || 0;
-      if (f.walk) seg(f.walk[0], f.walk[1], base + 0.1, 0.4, 0.04, 0xaab2bb);
-      if (f.tray) seg(f.tray[0], f.tray[1], base + 0.2, 0.1, 0.1, 0xd5d9de);
-      if (f.pipe) seg(f.pipe[0], f.pipe[1], base + 0.08, 0.04, 0.04, 0x2e9b5a);
+      if (f.walk) seg(f.walk[0], f.walk[1], base + 0.1, 0.4, 0.04, EQ.walk.c);
+      if (f.tray) seg(f.tray[0], f.tray[1], base + 0.2, 0.1, 0.1, EQ.tray.c);
+      if (f.pipe) seg(f.pipe[0], f.pipe[1], base + 0.08, 0.04, 0.04, EQ.pipe.c);
       if (f.guard){ const P_ = f.guard, posts = [];
         P_.forEach((p, i) => { const q = P_[(i+1) % P_.length], len = Math.hypot(q[0]-p[0], q[1]-p[1]), k = Math.max(1, Math.ceil(len/RS.guardPost));
-          seg(p, q, base + RS.guardH, 0.05, 0.05, 0xe0b000); seg(p, q, base + RS.guardH/2, 0.04, 0.04, 0xe0b000);
+          seg(p, q, base + RS.guardH, 0.05, 0.05, EQ.guard.c); seg(p, q, base + RS.guardH/2, 0.04, 0.04, EQ.guard.c);
           for (let j = 0; j < k; j++) posts.push([p[0] + (q[0]-p[0])*j/k, p[1] + (q[1]-p[1])*j/k]); });
-        const pm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.06, RS.guardH, 0.06), matOf(0xe0b000), posts.length), o2 = new THREE.Object3D();
+        const pm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.06, RS.guardH, 0.06), matOf(EQ.guard.c), posts.length), o2 = new THREE.Object3D();
         posts.forEach((p, i) => { o2.position.set(p[0], base + RS.guardH/2, -p[1]); o2.updateMatrix(); pm.setMatrixAt(i, o2.matrix); }); scene.add(pm); }
     }
     // inverters + MDB next to the first area (outside its south-west corner)
     if (R.sys){ const L0 = R.areas[0], p0 = L0.poly.reduce((b, p) => (p[0]+p[1] < b[0]+b[1] ? p : b));
-      const ig = new THREE.BoxGeometry(0.65, 0.9, 0.3), im = new THREE.MeshStandardMaterial({color:0xf0f2f5, roughness:0.5});
+      const ig = new THREE.BoxGeometry(0.65, 0.9, 0.3), im = new THREE.MeshStandardMaterial({color:EQ.inv.c, roughness:0.45, metalness:0.2});
       for (let i=0; i<R.sys.n; i++){ const b = new THREE.Mesh(ig, im); b.position.set(p0[0] - 1.5 - i*0.9, 1.2, -p0[1] + 1.5); b.castShadow = true; scene.add(b); }
-      const mdb = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.9, 0.5), new THREE.MeshStandardMaterial({color:0x8a96a3})); mdb.position.set(p0[0] - 1.5 - R.sys.n*0.9 - 0.8, 0.95, -p0[1] + 1.5); mdb.castShadow = true; scene.add(mdb);
+      const mdb = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.9, 0.5), new THREE.MeshStandardMaterial({color:EQ.mdb.c})); mdb.position.set(p0[0] - 1.5 - R.sys.n*0.9 - 0.8, 0.95, -p0[1] + 1.5); mdb.castShadow = true; scene.add(mdb);
     }
     view('iso');
   }
