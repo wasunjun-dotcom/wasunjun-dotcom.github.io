@@ -1,4 +1,4 @@
-// PWS Solar Estimate — ขีดพื้นที่บนภาพดาวเทียม → วางแผง → เลือกอินเวอร์เตอร์/สตริง → 3D + BOQ
+// Solar estimated by Wasun.j — ขีดพื้นที่บนภาพดาวเทียม → วางแผง → เลือกอินเวอร์เตอร์/สตริง → 3D + BOQ
 {
 const D2R = Math.PI/180;
 const $ = s => document.querySelector(s);
@@ -51,7 +51,18 @@ const fmtArea = m2 => { const rai = Math.floor(m2/1600), ngan = Math.floor((m2 -
   return `${fmt(m2)} ตร.ม.` + (m2 >= 400 ? ` (${rai} ไร่ ${ngan} งาน ${fmt(wa)} ตร.วา)` : ''); };
 
 /* ---------- layout one area ---------- */
-function layoutArea(a, mod, exs, P){
+// ค่าของพื้นที่ (ถ้าโครงการเก่ายังไม่มีค่า ใช้ค่าตั้งต้นของรูปแบบติดตั้ง)
+const ao = (a, k) => a[k] ?? (MOUNT[a.mount] || MOUNT.metal)[k];
+// ช่วงความยาวสตริงที่ใช้จัดกลุ่ม: จากอินเวอร์เตอร์ที่เลือก (อัตโนมัติ = รุ่นใหญ่สุดของยี่ห้อ/เฟสนั้น) → จำนวนแถวต่อกลุ่ม hmin–hmax (กลุ่มละ 2 แถว)
+function stringWindow(mod){
+  const c = S.cfg, k = 1 + mod.tc/100*(c.tmin-25), vocC = mod.voc*k, vmpC = mod.vmp*k, vmpH = mod.vmp*(1 + mod.tc/100*(c.tcell-25));
+  const list = invList(); if (!list.length) return null;
+  const iv = list.reduce((b, x) => x.ac > b.ac ? x : b, list[0]);
+  const smax = Math.min(Math.floor(iv.vmax/vocC), Math.floor(iv.vmpp/vmpC)), smin = Math.ceil(iv.vmin/vmpH);
+  const hmax = Math.floor(smax/2), hmin = Math.ceil(smin/2);
+  return hmax >= hmin && hmax >= 1 ? {smin, smax, hmin, hmax, iv} : null;
+}
+function layoutArea(a, mod, exs, P, win){
   const M = MOUNT[a.mount] || MOUNT.metal;
   const poly = a.pts.map(P.xy);
   // ทิศที่แผงหัน: auto = ตั้งฉากกับขอบที่ยาวที่สุด เลือกด้านที่หันไปทางใต้
@@ -78,24 +89,74 @@ function layoutArea(a, mod, exs, P){
       if (c.some(p => pip(p, E.r)) || pip(E.r[0], c)) return false;
       for (const [p,q] of E.e) for (let i=0;i<4;i++) if (segD(c[i], c[(i+1)%4], p, q) < E.cl) return false; }
     return true; };
-  let best = [], walks = 0;
-  const cells = (x1-x0)/stepX * (y1-y0)/pitch, steps = cells > 30000 ? 1 : cells > 6000 ? 2 : 4;
-  for (let oy=0; oy<steps; oy++) for (let ox=0; ox<steps; ox++){
-    const out = []; let y = y0 + oy*pitch/steps, r = 0, w = 0;
-    while (y + depth <= y1){ for (let x = x0 + ox*stepX/steps, c = 0; x + mw <= x1; x += stepX, c++) if (fits(x, y)) out.push({x, y, r, c});
-      r++; y += pitch; if (walk && r % walk === 0){ y += walkW; w++; } }
-    if (out.length > best.length){ best = out; walks = w; }
+  // สันหลังคา (ในกรอบหมุน: เส้น y = yr ขนานขอบยาว) — แผงต้องห่างสัน ridgeSb
+  const ridge = a.mount === 'ground' ? 'none' : ao(a, 'ridge'), rsb = +ao(a, 'ridgeSb') || 0;
+  const northUp = rot([0, 1], ang)[1] >= 0;   // แกน +y ในกรอบหมุนชี้ไปทางเหนือหรือไม่
+  const yr = ridge === 'center' ? (y0 + y1)/2 : ridge === 'top' ? (northUp ? y1 : y0) : null;
+  const fitsR = (x, y) => fits(x, y) && (yr == null || y >= yr + rsb - 1e-6 || y + depth <= yr - rsb + 1e-6);
+  const blockMode = ao(a, 'group') === 'string' && a.mount !== 'ground' && win;
+  let best = [], walks = 0, blocks = [];
+  if (blockMode){
+    // กลุ่มละ 1 สตริง: 2 แถวคู่ (x, x+stepX) × k แผงจากสันลงชายคา, เว้น sgap ระหว่างกลุ่มทั้งสองทิศ
+    const sg = Math.max(0, +ao(a, 'sgap') || 0), bw = 2*mw + gap, bp = bw + sg;
+    const ok = (x, y) => fitsR(x, y) && fitsR(x + stepX, y);
+    let bestN = -1;
+    for (let o = 0; o < 4; o++){
+      const out = [];
+      for (let bx = x0 + o*bp/4; bx + bw <= x1 + 1e-6; bx += bp){
+        let y = y0;
+        while (y + depth <= y1 + 1e-6){
+          if (!ok(bx, y)){ y += 0.1; continue; }
+          let k = 0; while (k < win.hmax && y + k*pitch + depth <= y1 + 1e-6 && ok(bx, y + k*pitch)) k++;
+          if (k >= win.hmin){ out.push({x:bx, y, k}); y += k*pitch - gap + sg; }
+          else { out.push({x:bx, y, k, short:true}); y += Math.max(0.1, k*pitch); }
+        }
+      }
+      const cnt = out.reduce((s, b) => s + (b.short ? 0 : 2*b.k), 0);
+      if (cnt > bestN){ bestN = cnt; blocks = out; }
+    }
+  } else {
+    const cells = (x1-x0)/stepX * (y1-y0)/pitch, steps = cells > 30000 ? 1 : cells > 6000 ? 2 : 4;
+    for (let oy=0; oy<steps; oy++) for (let ox=0; ox<steps; ox++){
+      const out = []; let y = y0 + oy*pitch/steps, r = 0, w = 0;
+      while (y + depth <= y1){ for (let x = x0 + ox*stepX/steps, c = 0; x + mw <= x1; x += stepX, c++) if (fitsR(x, y)) out.push({x, y, r, c});
+        r++; y += pitch; if (walk && r % walk === 0){ y += walkW; w++; } }
+      if (out.length > best.length){ best = out; walks = w; }
+    }
   }
   // แผงทีละแผง (โต๊ะ n แถว)
-  const mods = [];
-  for (const cl of best) for (let i=0; i<n; i++){
-    const yb = cl.y + i*(dy1+gap), loc = [[cl.x,yb],[cl.x+mw,yb],[cl.x+mw,yb+dy1],[cl.x,yb+dy1]].map(p => rot(p, ang));
-    const cc = rot([cl.x+mw/2, yb+dy1/2], ang);
-    mods.push({ll:loc.map(P.ll), c:cc, z:(+a.height||0) + M.lift + (i+0.5)*(ml*Math.sin(t)), r:cl.r, col:cl.c, i, ai:a.id});
-  }
+  const mods = [], z0 = (+a.height||0) + M.lift;
+  const push = (x, y, i, extra) => { const yb = y + i*(dy1+gap), loc = [[x,yb],[x+mw,yb],[x+mw,yb+dy1],[x,yb+dy1]].map(p => rot(p, ang));
+    mods.push({ll:loc.map(P.ll), c:rot([x+mw/2, yb+dy1/2], ang), z:z0 + (i+0.5)*(ml*Math.sin(t)), i, ai:a.id, side:yr != null && yb >= yr ? 1 : 0, ...extra}); };
+  let shortN = 0;
+  if (blockMode) blocks.forEach((b, bi) => { if (b.short){ shortN += 2*b.k; return; }
+    const blk = a.id + ':' + bi;
+    for (let j = 0; j < b.k; j++) for (let col = 0; col < 2; col++) push(b.x + col*stepX, b.y + j*pitch, 0, {r:blk + ':' + j, col, blk, slen:2*b.k}); });
+  else for (const cl of best) for (let i=0; i<n; i++) push(cl.x, cl.y, i, {r:cl.r, col:cl.c});
   const lon = Math.max(...edgesOf(poly).map(([p,q]) => Math.hypot(q[0]-p[0], q[1]-p[1])));
-  const ff = 1 - 0.006*(+a.tilt||0)*(1 - Math.cos((face-180)*D2R))/2;   // ผลของทิศโดยประมาณ (เอียงหันเหนือเสียมากสุด)
-  return {a, ang, face, mw, ml, n, t, stepX, pitch, mods, cells:best.length, walks, spanX:x1-x0, m2:shoelace(poly), per:perim(poly), lon, ff, poly};
+  // ผลของทิศโดยประมาณ (เอียงหันเหนือเสียมากสุด) — หลังคาจั่ว: แต่ละฝั่งหันคนละทิศ
+  const azOf = v => ((Math.atan2(v[0], v[1])/D2R) % 360 + 360) % 360;
+  const faceS = yr == null ? face : azOf(rot([0, -1], ang)), faceN = azOf(rot([0, 1], ang));
+  const ffOf = f => 1 - 0.006*(+a.tilt||0)*(1 - Math.cos((f-180)*D2R))/2;
+  const ff = mods.length && ridge === 'center' ? mods.reduce((s, m) => s + ffOf(m.side ? faceN : faceS), 0)/mods.length : ffOf(yr == null ? face : faceS);
+  // งานเสริมตามแนวสัน: ทางเดิน / ท่อน้ำ / รางสายไฟ, และราวกันตกรอบขอบ (พิกัด xy จริง)
+  const feat = {};
+  if (yr != null){
+    const into = yr === y1 && ridge === 'top' ? -1 : yr === y0 && ridge === 'top' ? 1 : -1;   // ทิศจากสันเข้าในหลังคา
+    const span = y => { const xs = []; RE.forEach(([p, q]) => { if ((p[1] - y)*(q[1] - y) < 0 || (p[1] === y && q[1] !== y))
+      xs.push(p[0] + (y - p[1])*(q[0] - p[0])/(q[1] - p[1])); }); return xs.length >= 2 ? [Math.min(...xs) + 0.3, Math.max(...xs) - 0.3] : null; };
+    const line = off => { const y = yr + into*off, s = span(y); return s && s[1] > s[0] ? [rot([s[0], y], ang), rot([s[1], y], ang)] : null; };
+    const wOff = ridge === 'center' ? 0.6 : 0.75, tOff = ridge === 'center' ? -0.6 : 0.3;
+    if (ao(a, 'wk') === '1') feat.walk = line(wOff);
+    if (ao(a, 'pipe') === '1') feat.pipe = line(wOff + 0.3);
+    if (ao(a, 'tray') === '1') feat.tray = line(tOff);
+  }
+  if (ao(a, 'guard') === '1' && a.mount !== 'ground') feat.guard = poly;
+  const segLen = l => l ? Math.hypot(l[1][0]-l[0][0], l[1][1]-l[0][1]) : 0;
+  feat.len = {walk:segLen(feat.walk), pipe:segLen(feat.pipe), tray:segLen(feat.tray), guard:feat.guard ? perim(poly) : 0,
+    posts:feat.guard ? edgesOf(poly).reduce((s, [p, q]) => s + Math.ceil(Math.hypot(q[0]-p[0], q[1]-p[1])/window.ROOF_SPEC.guardPost), 0) : 0};
+  return {a, ang, face:yr == null ? face : faceS, faceN:ridge === 'center' ? faceN : null, mw, ml, n, t, stepX, pitch, mods, cells:best.length, walks, spanX:x1-x0,
+    m2:shoelace(poly), per:perim(poly), lon, ff, poly, blockMode:!!blockMode, shortN, feat, ridge, yr};
 }
 
 /* ---------- inverter & string sizing ---------- */
@@ -129,6 +190,36 @@ function sizeSystem(N, mod){
   return best;
 }
 
+// สตริงความยาวไม่เท่ากัน (กลุ่มแผง): เลือกรุ่น/จำนวนอินเวอร์เตอร์ ใช้สตริงที่แรงดันอยู่ในช่วงของรุ่นนั้น
+function sizeStrings(lens, mod){
+  const c = S.cfg, k = 1 + mod.tc/100*(c.tmin-25);
+  const vocC = mod.voc*k, vmpC = mod.vmp*k, vmpH = mod.vmp*(1 + mod.tc/100*(c.tcell-25));
+  const total = lens.reduce((s, l) => s + l, 0); let best = null;
+  for (const iv of invList()){
+    const smax = Math.min(Math.floor(iv.vmax/vocC), Math.floor(iv.vmpp/vmpC)), smin = Math.ceil(iv.vmin/vmpH);
+    const idx = lens.map((l, i) => i).filter(i => lens[i] >= smin && lens[i] <= smax).sort((p, q) => lens[q] - lens[p]);
+    if (!idx.length) continue;
+    const inputs = iv.mppt*iv.spm; let first = 0;
+    for (let n = 1; n <= 80; n++){
+      const st = Math.min(idx.length, n*inputs), pick = idx.slice(0, st), used = pick.reduce((s, i) => s + lens[i], 0);
+      const kwp = used*mod.wp/1000, ratio = kwp/(n*iv.ac);
+      if (ratio > c.dcac*1.12 && n < 80) continue;
+      if (!first) first = n; if (n > first+1) break;
+      const lost = (total - used)/total, score = Math.abs(ratio - c.dcac)*2 + lost*6 + n*0.04 + (ratio < 0.8 ? 2 : 0);
+      if (!best || score < best.score){ const ls = pick.map(i => lens[i]);
+        best = {iv, n, st, used, kwp, ratio, score, smin, smax, vocC, vmpH, inputs, pick, s:Math.max(...ls), sLo:Math.min(...ls), lens:ls}; }
+    }
+  }
+  if (!best) return null;
+  best.per = Array.from({length:best.n}, (_, i) => Math.floor(best.st/best.n) + (i < best.st % best.n ? 1 : 0));
+  best.perMppt = Math.ceil(Math.max(...best.per)/best.iv.mppt);
+  best.iscOk = best.perMppt*mod.isc <= best.iv.isc;
+  best.kinds = [...new Set(best.lens)].sort((p, q) => q - p);
+  return best;
+}
+
+const strTxt = s => s.sLo && s.sLo !== s.s ? `${s.sLo}–${s.s}` : `${s.s}`;
+
 /* ---------- main calculation ---------- */
 let R = null;
 function calc(){
@@ -139,18 +230,39 @@ function calc(){
   if (!all.length) return out;
   const P = projOf(all); out.P = P;
   const exs = ex.map(a => ({pts:a.pts.map(P.xy), cl:Math.max(+a.clr || 0.3, 0.001)}));
-  for (const a of pv) out.areas.push(layoutArea(a, mod, exs, P));
+  const win = stringWindow(mod); out.win = win;
+  for (const a of pv) out.areas.push(layoutArea(a, mod, exs, P, win));
   let mods = out.areas.flatMap(L => L.mods); out.cap = mods.length;
   let N = mods.length; if (c.limit > 0) N = Math.min(N, Math.floor(c.limit*1000/mod.wp));
-  out.sys = N ? sizeSystem(N, mod) : null;
-  const used = out.sys ? out.sys.used : 0;
-  mods.forEach((m, i) => m.on = i < used);
+  let used = 0;
+  if (out.areas.some(L => L.blockMode)){
+    // แผงแบบกลุ่ม = สตริงละกลุ่ม, แผงแบบเต็มพื้นที่ = แบ่งเป็นสตริงยาวเท่ากัน (ยาวที่สุดที่ไม่เกินช่วง)
+    const strs = [], byBlk = {};
+    mods.forEach(m => { if (m.blk) (byBlk[m.blk] ??= []).push(m); });
+    for (const [k, ms] of Object.entries(byBlk)) strs.push({ms, len:ms.length});
+    const grid = mods.filter(m => !m.blk);
+    if (grid.length && win){ const s = win.smax; for (let i = 0; i + s <= grid.length; i += s) strs.push({ms:grid.slice(i, i + s), len:s}); }
+    let room = N, keep = []; for (const x of strs){ if (x.len <= room){ keep.push(x); room -= x.len; } }   // จำกัดกำลัง: ตัดทั้งกลุ่ม
+    out.sys = keep.length ? sizeStrings(keep.map(x => x.len), mod) : null;
+    mods.forEach(m => m.on = false);
+    if (out.sys) out.sys.pick.forEach(i => keep[i].ms.forEach(m => m.on = true));
+    used = out.sys ? out.sys.used : 0;
+    const shortN = out.areas.reduce((s, L) => s + L.shortN, 0);
+    if (shortN) out.warn.push(`ตัดกลุ่มแผงที่สั้นเกินไป ${shortN} แผง (สตริงสั้นกว่า ${win.smin} แผง → Vmp ตอนร้อนต่ำกว่า MPPT ของอินเวอร์เตอร์)`);
+    if (out.sys && out.sys.kinds.length > out.sys.n*out.sys.iv.mppt) out.warn.push(`สตริงยาว ${out.sys.kinds.length} แบบ (${out.sys.kinds.join(', ')} แผง) มากกว่าจำนวน MPPT — สตริงที่ต่อขนานใน MPPT เดียวกันต้องยาวเท่ากัน ตรวจการจัดกลุ่มอีกครั้ง`);
+  } else {
+    out.sys = N ? sizeSystem(N, mod) : null;
+    used = out.sys ? out.sys.used : 0;
+    if (out.sys){ out.sys.sLo = out.sys.s; out.sys.kinds = [out.sys.s]; }
+    mods.forEach((m, i) => m.on = i < used);
+  }
   out.mods = mods; out.N = used; out.kwp = used*mod.wp/1000;
   out.kwh = out.areas.reduce((s, L) => s + L.mods.filter(m => m.on).length*mod.wp/1000*c.yield*L.ff, 0);
   if (pv.length && !mods.length) out.warn.push('วางแผงไม่ได้เลย — พื้นที่เล็กเกินไปหรือระยะร่นมากเกินไป');
   if (mods.length && !out.sys) out.warn.push('หาอินเวอร์เตอร์ที่เหมาะสมไม่ได้ — จำนวนแผงน้อยกว่าสตริงขั้นต่ำ หรือลองเปลี่ยนยี่ห้อ/ระบบเฟส');
   if (out.sys){ const s = out.sys;
-    if (N - used > 0) out.warn.push(`ตัดแผงออก ${N-used} แผงให้ลงสตริงพอดี (สตริงละ ${s.s} แผง)`);
+    const cut = N - used;
+    if (cut > 0) out.warn.push(`ตัดแผงออก ${cut} แผงให้ลงสตริงพอดี (สตริงละ ${strTxt(s)} แผง)`);
     if (!s.iscOk) out.warn.push(`กระแสต่อ MPPT ${fmt(s.perMppt*mod.isc,1)} A เกินพิกัด ${s.iv.isc} A — ตรวจสอบรุ่นอินเวอร์เตอร์`);
     if (s.ratio > 1.35) out.warn.push(`DC/AC = ${fmt(s.ratio,2)} สูง อาจเกิด clipping`); }
   if (c.limit > 0 && mods.length*mod.wp/1000 > c.limit) out.warn.push(`จำกัดกำลังที่ ${fmt(c.limit,2)} kWp (พื้นที่วางได้ ${fmt(mods.length*mod.wp/1000,2)} kWp)`);
@@ -197,7 +309,8 @@ function makeBoq(o){
       return Object.values(g).flatMap(cols => { const s = [...new Set(cols)].sort((a,b)=>a-b), r = []; let len = 1;
         for (let i=1;i<=s.length;i++){ if (i<s.length && s[i]===s[i-1]+1) len++; else { r.push(len); len = 1; } } return r; }); })();
     const runL = rr.map(k => k*stepX + 0.1), railM = runL.reduce((s,l) => s + 2*l, 0);
-    const bars = runL.reduce((s,l) => s + 2*Math.ceil(l/4.2), 0), splice = runL.reduce((s,l) => s + 2*(Math.ceil(l/4.2)-1), 0);
+    // ราง 4.2 ม./เส้น: ช่วงสั้น (เช่นกลุ่มคู่ 2 แผง) ตัดจากเส้นเดียวกันได้ → คิดตามความยาวรวม + เผื่อเศษตัด 5%
+    const bars = Math.min(runL.reduce((s,l) => s + 2*Math.ceil(l/4.2), 0), Math.ceil(railM*1.05/4.2)), splice = runL.reduce((s,l) => s + 2*(Math.ceil(l/4.2)-1), 0);
     const endC = rr.length*4, midC = rr.reduce((s,k) => s + 2*(k-1), 0);
     const tag = MOUNT[mt].name;
     if (mt === 'metal'){
@@ -222,9 +335,17 @@ function makeBoq(o){
     add(S2, mt+'end', 'แคลมป์ปลาย (End clamp)', '', endC, 'ตัว');
     add(S2, mt+'gclip', 'คลิปกราวด์ราง / แผง (Grounding clip)', '', rr.length*2 + sub.length, 'ตัว');
     if (mt !== 'ground'){
+      const RS = window.ROOF_SPEC, fsum = k => Ls.reduce((s, L) => s + (L.feat.len[k] || 0), 0);
       const walkM = Ls.reduce((s,L) => s + L.walks*L.spanX, 0);
-      if (walkM > 0) add(S2, mt+'walk', 'ทางเดินบำรุงรักษา (Walkway)', 'กว้าง 0.6 ม.', walkM, 'ม.');
-      if (mt === 'metal') add(S2, mt+'life', 'สายช่วยชีวิต (Lifeline)', 'ตามแนวสันหลังคา (ประมาณจากขอบยาว)', Ls.reduce((s,L) => s + L.lon, 0), 'ม.', 'ประมาณการ');
+      if (walkM > 0) add(S2, mt+'walk', 'ทางเดินระหว่างแถว (Walkway)', 'กว้าง 0.6 ม.', walkM, 'ม.');
+      const wkR = fsum('walk');
+      if (wkR > 0) add(S2, mt+'wkr', 'ทางเดินตามแนวสันหลังคา (Walkway)', `เหล็กฉีก XS-32 ชุบกัลวาไนซ์จุ่มร้อน กว้าง ${RS.walkW} ม. ท่อนละ ${RS.walkSec} ม. (รวม ${fmt(wkR,1)} ม.)`,
+        Ls.reduce((s, L) => s + Math.ceil((L.feat.len.walk || 0)/RS.walkSec), 0), 'ท่อน', 'รวมขายึด', PR.wkr, 'wkr');
+      const gM = fsum('guard');
+      if (gM > 0){
+        add(S2, mt+'grail', 'ราวกันตก (Guardrail) รอบขอบหลังคา', `ท่อ HDG 2 ชั้น สูง ${RS.guardH} ม.`, gM, 'ม.', 'ประมาณการ', PR.grail, 'grail');
+        add(S2, mt+'gpost', 'เสาราวกันตก + แผ่นยึด', `ระยะเสา ≤ ${RS.guardPost} ม.`, fsum('posts'), 'ต้น', '', PR.gpost, 'gpost');
+      } else if (mt === 'metal') add(S2, mt+'life', 'สายช่วยชีวิต (Lifeline)', 'ตามแนวสันหลังคา (ประมาณจากขอบยาว)', Ls.reduce((s,L) => s + L.lon, 0), 'ม.', 'ประมาณการ');
     }
   }
   sec.push(S2);
@@ -237,7 +358,13 @@ function makeBoq(o){
   add(S3, 'dcr', 'สาย PV1-F สีแดง', `1×${dmm} mm² (Vd ≈ ${fmt(vdDc(dmm),2)}%)`, dcM/2, 'ม.', `${sys.st} สตริง`, pvP, 'pv' + dmm);
   add(S3, 'dcb', 'สาย PV1-F สีดำ', `1×${dmm} mm²`, dcM/2, 'ม.', '', pvP, 'pv' + dmm);
   add(S3, 'mc4', 'ขั้วต่อ MC4 (คู่)', 'ตรงกับรุ่นแผง/อินเวอร์เตอร์', Math.ceil(sys.st*2*1.1), 'คู่', 'รวมสำรอง 10%');
-  add(S3, 'dctray', 'รางเดินสาย / ท่อ DC', 'รางมีฝาปิด / ท่อ IMC บนหลังคา', c.dpv*Math.max(1, n)*0.8, 'ม.', 'ประมาณการ');
+  const RS = window.ROOF_SPEC, trayTop = o.areas.reduce((s, L) => s + (L.feat.len.tray || 0), 0);
+  if (trayTop > 0){
+    const hMax = Math.max(...o.areas.map(L => +L.a.height || 0)), trayM = trayTop + hMax + 5;
+    add(S3, 'tray', 'รางเคเบิล (Cable tray) ชุบกัลวาไนซ์จุ่มร้อน', `100×100 มม. มีฝาปิด · ตามแนวสัน ${fmt(trayTop,1)} ม. + ทางลงถึงอินเวอร์เตอร์ ≈ ${fmt(hMax + 5)} ม.`, trayM, 'ม.', 'ประมาณการ');
+    add(S3, 'traysup', 'ขายึดรางเคเบิล', `ระยะ ≤ ${RS.traySup} ม.`, Math.ceil(trayM/RS.traySup), 'ชุด');
+    add(S3, 'dctray', 'ท่อ IMC / ท่อร้อยสาย DC จากกลุ่มแผงถึงราง', 'ช่วงสั้นจากกลุ่มแผงถึงรางเคเบิล', sys.st*3, 'ม.', 'ประมาณ 3 ม./สตริง', 120, 'imc');
+  } else add(S3, 'dctray', 'รางเดินสาย / ท่อ DC', 'รางมีฝาปิด / ท่อ IMC บนหลังคา', c.dpv*Math.max(1, n)*0.8, 'ม.', 'ประมาณการ');
   add(S3, 'dcspd', 'DC SPD + DC Switch', iv.brand ? `มีในตัว ${iv.brand} (ตรวจ datasheet)` : 'ตรวจว่ามีในตัวอินเวอร์เตอร์หรือไม่', n, 'ชุด', iv.brand ? 'built-in' : '', iv.brand ? 0 : undefined, iv.brand ? 'dcspd-in' : 'dcspd');
   sec.push(S3);
   // AC
@@ -276,6 +403,15 @@ function makeBoq(o){
   add(S5, 'lbl', 'ป้ายเตือนและป้ายระบบ', 'ตามข้อกำหนดการไฟฟ้า', 1, 'ชุด');
   sec.push(S5);
   const S6 = {t:'6. งานอื่น ๆ', items:[]};
+  const pipeTop = o.areas.reduce((s, L) => s + (L.feat.len.pipe || 0), 0);
+  if (pipeTop > 0){
+    const SW = {t:'6. ระบบน้ำล้างแผง', items:[]}, hMax = Math.max(...o.areas.map(L => +L.a.height || 0)), pipeM = pipeTop + hMax + RS.pumpRun;
+    add(SW, 'pipe', 'ท่อ PPR 3/4" PN20', `ตามแนวทางเดิน ${fmt(pipeTop,1)} ม. + ท่อเมนลงอาคาร ${fmt(hMax)} ม. + ไปปั๊ม ${RS.pumpRun} ม.`, pipeM, 'ม.', 'ระยะจริงปรับตามหน้างาน');
+    add(SW, 'pfit', 'ข้อต่อ ข้องอ แคลมป์ยึดท่อ', 'คิดตามความยาวท่อ', pipeM, 'ม.', 'ประมาณการ');
+    add(SW, 'tap', 'ก๊อกน้ำ / จุดต่อสายฉีด', `ทุก ${RS.tapEvery} ม. ตามแนวท่อบนหลังคา`, Math.max(1, Math.ceil(pipeTop/RS.tapEvery)), 'จุด');
+    add(SW, 'pvalve', 'บอลวาล์ว + เช็ควาล์วต้นทาง', 'ต่อจากปั๊มน้ำเดิม', 1, 'ชุด');
+    sec.push(SW);
+  }
   const kw = o.kwp, lump = (min, perKw) => Math.max(min, perKw*kw);
   add(S6, 'mdb', 'งานปรับปรุง MDB / จุดเชื่อมต่อ', '', 1, 'งาน', '', lump(15000, 120), 'mdb');
   add(S6, 'test', 'ทดสอบและ Commissioning', 'Insulation, Voc, Isc, Earth, Anti-islanding', 1, 'งาน', '', lump(10000, 200), 'test');
@@ -287,6 +423,7 @@ function makeBoq(o){
     add(S7, mt+'labor', 'ค่าแรงติดตั้งแผง โครงสร้าง และระบบไฟฟ้า', MOUNT[mt].name, kwM, 'kWp', '', window.LABOR_THB_KWP[mt], 'labor|' + mt); }
   add(S7, 'eng', 'ออกแบบ เขียนแบบ และควบคุมงาน', 'แบบไฟฟ้า SLD, Layout, PVsyst, วิศวกรเซ็นรับรอง', 1, 'งาน', '', lump(20000, 250), 'eng');
   sec.push(S7);
+  sec.forEach((s, i) => s.t = `${i + 1}. ` + s.t.replace(/^\d+\.\s*/, ''));
   return sec;
 }
 
@@ -353,9 +490,14 @@ function editHandles(a, pg){
     mk.on('contextmenu', ev => { L.DomEvent.stopPropagation(ev); if (a.pts.length <= 3){ toast('ต้องเหลืออย่างน้อย 3 จุด'); return; } a.pts.splice(i, 1); compute(); });
   });
 }
+// งานเสริมบนหลังคา: [ชนิด, จุด xy, ปิดรูป?, สี, ความหนาเส้น(px), เส้นประ]
+const FEAT_STYLE = {guard:['#e74c3c', 2.5, null], walk:['#c9ced4', 6, null], tray:['#ff9f1a', 3.5, null], pipe:['#22c55e', 2.5, '6 4']};
+const featList = Lr => ['guard','walk','tray','pipe'].filter(k => Lr.feat[k]).map(k => ({k, pts:Lr.feat[k], closed:k === 'guard', st:FEAT_STYLE[k]}));
 function drawMods(){
   gMods.clearLayers(); if (!R) return;
   for (const m of R.mods) L.polygon(m.ll, {interactive:false, weight:0.6, color:m.on ? '#cfe3ff' : '#999', fillColor:m.on ? '#1f4ea8' : '#777', fillOpacity:m.on ? 0.85 : 0.35}).addTo(gMods);
+  for (const Lr of R.areas) for (const f of featList(Lr)){ const ll = f.pts.map(R.P.ll), o = {interactive:false, color:f.st[0], weight:f.st[1], dashArray:f.st[2], opacity:0.95};
+    (f.closed ? L.polygon(ll, {...o, fill:false}) : L.polyline(ll, o)).addTo(gMods); }
 }
 
 /* ---------- search ---------- */
@@ -392,13 +534,20 @@ function renderForms(){
     const lay = L(a.id), cls = `card area ${a.kind === 'ex' ? 'ex' : ''} ${a.id === selId ? 'sel' : ''}`;
     const head = `<div class="top"><input data-p="area.${a.id}.name" value="${esc(a.name)}" aria-label="ชื่อพื้นที่"><button data-act="zoom" data-id="${a.id}">ดู</button><button class="b-del" data-act="del" data-id="${a.id}">ลบ</button></div>`;
     if (a.kind === 'ex') return `<div class="${cls}">${head}<div class="grid">${num(`area.${a.id}.clr`, a.clr ?? 0.3, 'ระยะห่างจากสิ่งกีดขวาง (ม.)', '0.1')}<div class="res">${fmt(areaM2(a.pts),1)} ตร.ม.</div></div></div>`;
-    const g = a.mount === 'ground', flat = a.mount !== 'metal';
+    const g = a.mount === 'ground', flat = a.mount !== 'metal', grp = !g && ao(a, 'group') === 'string', rg = g ? 'none' : ao(a, 'ridge');
+    const yn = (k, lab) => sel(`area.${a.id}.${k}`, ao(a, k), lab, [['1','มี'],['0','ไม่มี']]);
     return `<div class="${cls}">${head}<div class="grid">
       ${sel(`area.${a.id}.mount`, a.mount, 'รูปแบบติดตั้ง', Object.entries(MOUNT).map(([k, m]) => [k, m.name]))}
       ${num(`area.${a.id}.tilt`, a.tilt, a.mount === 'metal' ? 'ความชันหลังคา (°)' : 'มุมเอียงแผง (°)', '1')}
       ${sel(`area.${a.id}.orient`, a.orient, 'วางแผง', [['P','แนวตั้ง (Portrait)'],['L','แนวนอน (Landscape)']])}
-      ${g ? num(`area.${a.id}.rows`, a.rows, 'แผงซ้อนต่อโต๊ะ', '1', 'min="1" max="4"') : num(`area.${a.id}.walk`, a.walk, 'ทางเดินทุก ๆ (แถว, 0=ไม่มี)', '1', 'min="0"')}
+      ${g ? '' : sel(`area.${a.id}.group`, ao(a, 'group'), 'การจัดกลุ่มแผง', [['string','กลุ่มละ 1 สตริง (คู่ 2 แถว จากสันลงชายคา)'],['grid','วางเต็มพื้นที่']])}
+      ${grp ? num(`area.${a.id}.sgap`, ao(a, 'sgap'), 'ระยะห่างระหว่างกลุ่มสตริง (ม.)', '0.1', 'min="0"') : ''}
+      ${g ? num(`area.${a.id}.rows`, a.rows, 'แผงซ้อนต่อโต๊ะ', '1', 'min="1" max="4"') : grp ? '' : num(`area.${a.id}.walk`, a.walk, 'ทางเดินทุก ๆ (แถว, 0=ไม่มี)', '1', 'min="0"')}
       ${num(`area.${a.id}.setback`, a.setback, 'ระยะร่นจากขอบ (ม.)', '0.1')}
+      ${g ? '' : sel(`area.${a.id}.ridge`, rg, 'สันหลังคา', [['center','กลางหลังคา (จั่ว)'],['top','ขอบด้านเหนือ (เพิงหมาแหงน)'],['none','ไม่มี / ดาดฟ้า']])}
+      ${rg !== 'none' ? num(`area.${a.id}.ridgeSb`, ao(a, 'ridgeSb'), 'ระยะห่างจากสันหลังคา (ม.)', '0.1', 'min="0"') : ''}
+      ${rg !== 'none' ? yn('wk', 'ทางเดินตามสัน (XS-32 กว้าง 0.4 ม.)') + yn('tray', 'รางสายไฟตามสัน (HDG 100×100)') + yn('pipe', 'ท่อน้ำล้างแผง PPR 3/4"') : ''}
+      ${g ? '' : yn('guard', 'ราวกันตกรอบขอบ (เสาทุก 3 ม.)')}
       ${g ? '' : num(`area.${a.id}.height`, a.height, 'ความสูงอาคาร (ม.)', '0.5')}
       ${flat ? num(`area.${a.id}.sun`, a.sun, 'มุมแดดต่ำสุดไม่บังกัน (°)', '1') : ''}
       ${sel(`area.${a.id}.face`, a.face, 'ทิศที่แผงหัน', [['auto','อัตโนมัติ (ตามขอบยาว)'],['manual','กำหนดองศา']])}
@@ -433,17 +582,21 @@ function renderResults(){
     <dl class="kv">
       <dt>อินเวอร์เตอร์</dt><dd>${esc(sys.iv.name)} × ${sys.n} (${fmt(sys.n*sys.iv.ac)} kW AC)</dd>
       <dt>DC/AC</dt><dd>${fmt(sys.ratio,2)}</dd>
-      <dt>สตริง</dt><dd>${sys.st} สตริง × ${sys.s} แผง (ช่วงได้ ${sys.smin}–${sys.smax})</dd>
+      <dt>สตริง</dt><dd>${sys.st} สตริง × ${strTxt(sys)} แผง (ช่วงได้ ${sys.smin}–${sys.smax})</dd>
+      ${sys.lens && sys.kinds.length > 1 ? `<dt>ความยาวสตริง</dt><dd>${sys.kinds.map(k => `${k} แผง × ${sys.lens.filter(x => x === k).length}`).join(', ')}</dd>` : ''}
       <dt>ต่อเครื่อง</dt><dd>${[...new Set(sys.per)].map(k => `${sys.per.filter(x => x === k).length} เครื่อง × ${k} สตริง`).join(', ')}</dd>
       <dt>Voc สตริง (เย็น)</dt><dd>${fmt(sys.s*sys.vocC)} V ≤ ${sys.iv.vmax} V</dd>
-      <dt>Vmp สตริง (ร้อน)</dt><dd>${fmt(sys.s*sys.vmpH)} V ≥ ${sys.iv.vmin} V</dd>
+      <dt>Vmp สตริง (ร้อน)</dt><dd>${fmt(sys.sLo*sys.vmpH)} V ≥ ${sys.iv.vmin} V</dd>
       <dt>พลังงาน/ปี</dt><dd>≈ ${fmt(r.kwh)} kWh (${fmt(r.kwh/12)} kWh/เดือน)</dd>
       <dt>พื้นที่ขีด</dt><dd>${fmtArea(tot)}</dd>
       <dt>พื้นที่แผง</dt><dd>${fmt(usedM2)} ตร.ม. (${fmt(tot ? usedM2/tot*100 : 0)}%)</dd>
     </dl>${r.warn.map(w => `<div class="warn">${esc(w)}</div>`).join('')}`;
   for (const L of r.areas || []){ const el = document.getElementById('res-' + L.a.id); if (!el) continue;
     const on = L.mods.filter(m => m.on).length;
-    el.textContent = `${fmtArea(L.m2)} · วางได้ ${L.mods.length} แผง (ใช้ ${on}) = ${fmt(on*mod.wp/1000,2)} kWp · แผงหันทิศ${dirName(L.face)} ${fmt(L.face)}°`; }
+    const nb = L.blockMode ? new Set(L.mods.filter(m => m.on).map(m => m.blk)).size : 0, fl = L.feat.len;
+    el.textContent = `${fmtArea(L.m2)} · วางได้ ${L.mods.length} แผง (ใช้ ${on}${nb ? ` = ${nb} กลุ่มสตริง` : ''}) = ${fmt(on*mod.wp/1000,2)} kWp · แผงหันทิศ${dirName(L.face)} ${fmt(L.face)}°`
+      + (L.faceN != null ? ` และ${dirName(L.faceN)} ${fmt(L.faceN)}°` : '')
+      + (fl.walk ? ` · ทางเดิน ${fmt(fl.walk,1)} ม.` : '') + (fl.tray ? ` · รางสายไฟ ${fmt(fl.tray,1)} ม.` : '') + (fl.guard ? ` · ราวกันตก ${fmt(fl.guard,1)} ม.` : ''); }
   $('#stats').innerHTML = r.N ? `<span><b>${fmt(r.kwp,2)}</b> kWp</span><span><b>${fmt(r.N)}</b> แผง</span><span>${esc(sys.iv.name)} × <b>${sys.n}</b></span><span>≈ <b>${fmt(r.kwh/1000,1)}</b> MWh/ปี</span>`
     : `<span>${S.areas.length ? 'ยังวางแผงไม่ได้ — ดูแท็บ 2' : 'ค้นหาสถานที่ แล้วกด "+ พื้นที่ติดตั้ง" แตะมุมหลังคาทีละจุด'}</span>`;
 }
@@ -455,8 +608,9 @@ document.addEventListener('change', e => {
   else if (root === 'cmod') S.cmod[k1] = v;
   else if (root === 'cinv') S.cinv[k1] = v;
   else if (root === 'area'){ const a = S.areas.find(x => x.id === k1); if (!a) return; a[k2] = v;
-    if (k2 === 'mount'){ const M = MOUNT[v]; Object.assign(a, {tilt:M.tilt, orient:M.orient, rows:M.rows, setback:M.setback, height:M.height, walk:M.walk, sun:M.sun}); }
-    structural = k2 === 'mount' || k2 === 'face'; }
+    if (k2 === 'mount'){ const M = MOUNT[v]; Object.assign(a, {tilt:M.tilt, orient:M.orient, rows:M.rows, setback:M.setback, height:M.height, walk:M.walk, sun:M.sun});
+      ['group','sgap','ridge','ridgeSb','wk','pipe','tray','guard'].forEach(k => delete a[k]); }
+    structural = ['mount','face','group','ridge'].includes(k2); }
   else if (root === 'proj'){ S[k1] = v; structural = true; }
   compute(); if (structural) renderForms(); else renderResults();
 });
@@ -532,7 +686,7 @@ function summaryJson(){
   const r = R || {}, sys = r.sys;
   return {project:S.name, customer:S.customer, date:new Date().toLocaleDateString('sv'),
     module:getMod(), inverter:sys ? {...sys.iv, qty:sys.n} : null,
-    system: sys ? {kWp:+r.kwp.toFixed(2), modules:r.N, strings:sys.st, modules_per_string:sys.s, dc_ac:+sys.ratio.toFixed(2), kWh_per_year:Math.round(r.kwh)} : null,
+    system: sys ? {kWp:+r.kwp.toFixed(2), modules:r.N, strings:sys.st, modules_per_string:strTxt(sys), dc_ac:+sys.ratio.toFixed(2), kWh_per_year:Math.round(r.kwh)} : null,
     areas:(r.areas || []).map(L => ({name:L.a.name, mount:MOUNT[L.a.mount].name, area_m2:Math.round(L.m2), tilt:L.a.tilt, facing_deg:Math.round(L.face), modules:L.mods.filter(m => m.on).length,
       polygon_latlng:L.a.pts.map(p => [+p[0].toFixed(7), +p[1].toFixed(7)])})),
     obstacles:S.areas.filter(a => a.kind === 'ex').map(a => ({name:a.name, polygon_latlng:a.pts.map(p => [+p[0].toFixed(7), +p[1].toFixed(7)])})),
@@ -540,7 +694,7 @@ function summaryJson(){
     cost_summary:(() => { const T = boqTotals(boqRows()); return {cost_thb:T.cost, markup_pct:T.mk, sell_ex_vat_thb:T.sell, thb_per_wp:+T.perWp.toFixed(2), vat_pct:T.vat, grand_total_thb:T.grand,
       price_basis:`ราคาอ้างอิงตลาดโดยประมาณ ${window.PRICE_DATE} ไม่รวม VAT`}; })(), warnings:r.warn};
 }
-$('#claude').onclick = async () => { const t = 'ช่วยตรวจและประเมินราคาจากข้อมูลประเมินเบื้องต้นนี้ (PWS Solar Estimate):\n' + JSON.stringify(summaryJson(), null, 1);
+$('#claude').onclick = async () => { const t = 'ช่วยตรวจและประเมินราคาจากข้อมูลประเมินเบื้องต้นนี้ (Solar estimated by Wasun.j):\n' + JSON.stringify(summaryJson(), null, 1);
   try { await navigator.clipboard.writeText(t); toast('คัดลอกแล้ว — วางในแชท Claude ได้เลย'); }
   catch(e){ openDlg(`<h3>คัดลอกข้อความนี้</h3><textarea style="width:100%;height:50vh;font-size:13px">${esc(t)}</textarea><p><button onclick="this.closest('dialog').close()">ปิด</button></p>`); } };
 
@@ -572,6 +726,9 @@ async function layoutImage(){
   const path = pts => { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(X(p), Y(p)) : g.moveTo(X(p), Y(p))); g.closePath(); };
   for (const a of S.areas){ path(a.pts); g.lineWidth = 3; g.strokeStyle = a.kind === 'pv' ? '#ffd400' : '#ff5a5a'; g.fillStyle = a.kind === 'pv' ? '#ffd40018' : '#ff5a5a55'; g.fill(); g.stroke(); }
   for (const m of R?.mods || []){ if (!m.on) continue; path(m.ll); g.fillStyle = '#1f4ea8e0'; g.fill(); g.lineWidth = 0.8; g.strokeStyle = '#cfe3ff'; g.stroke(); }
+  for (const Lr of R?.areas || []) for (const f of featList(Lr)){ const ll = f.pts.map(R.P.ll);
+    g.beginPath(); ll.forEach((p, i) => i ? g.lineTo(X(p), Y(p)) : g.moveTo(X(p), Y(p))); if (f.closed) g.closePath();
+    g.strokeStyle = f.st[0]; g.lineWidth = f.k === 'walk' ? Math.max(3, 0.4/sat.mpp) : f.st[1]*1.5; g.setLineDash(f.st[2] ? [10, 7] : []); g.stroke(); g.setLineDash([]); }
   // scale bar + north + caption
   const mpp = sat.mpp, nice = [5,10,20,50,100,200,500].find(v => v/mpp > ex.w*0.12) || 500, bw = nice/mpp;
   g.fillStyle = '#fff'; g.fillRect(0, ex.h, cv.width, 70); g.fillStyle = '#16202c'; g.font = '600 22px Sarabun, sans-serif';
@@ -592,11 +749,11 @@ $('#report').onclick = async () => {
   const r = R, sys = r.sys, mod = getMod(), rows = boqRows(); let i = 0;
   const c = S.areas.flatMap(a => a.pts), lat = c.reduce((s,p) => s+p[0], 0)/c.length, lng = c.reduce((s,p) => s+p[1], 0)/c.length;
   $('#print').innerHTML = `<h1>ประเมินระบบโซลาร์เบื้องต้น — ${esc(S.name)}</h1>
-    <div>${esc(S.customer)} · วันที่ ${new Date().toLocaleDateString('th-TH', {dateStyle:'long'})} · พิกัด ${lat.toFixed(6)}, ${lng.toFixed(6)} · บริษัท พาวเวอร์ ซีเลคชั่น จำกัด</div>
+    <div>${esc(S.customer)} · วันที่ ${new Date().toLocaleDateString('th-TH', {dateStyle:'long'})} · พิกัด ${lat.toFixed(6)}, ${lng.toFixed(6)} · Solar estimated by Wasun.j</div>
     <h2>สรุประบบ</h2><table><tbody>
     <tr><th>กำลังติดตั้ง</th><td>${fmt(r.kwp,2)} kWp (${fmt(r.N)} แผง × ${mod.wp} W, ${esc(mod.name)})</td></tr>
     <tr><th>อินเวอร์เตอร์</th><td>${esc(sys.iv.brand)} ${esc(sys.iv.name)} × ${sys.n} เครื่อง (${fmt(sys.n*sys.iv.ac)} kW AC, DC/AC ${fmt(sys.ratio,2)})</td></tr>
-    <tr><th>การต่อสตริง</th><td>${sys.st} สตริง × ${sys.s} แผง · Voc(${S.cfg.tmin}°C) ${fmt(sys.s*sys.vocC)} V · Vmp(${S.cfg.tcell}°C) ${fmt(sys.s*sys.vmpH)} V</td></tr>
+    <tr><th>การต่อสตริง</th><td>${sys.st} สตริง × ${strTxt(sys)} แผง · Voc(${S.cfg.tmin}°C) ${fmt(sys.s*sys.vocC)} V · Vmp(${S.cfg.tcell}°C) ${fmt(sys.sLo*sys.vmpH)} V</td></tr>
     <tr><th>พลังงานโดยประมาณ</th><td>${fmt(r.kwh)} kWh/ปี (${fmt(S.cfg.yield)} kWh/kWp/ปี ปรับตามทิศ)</td></tr>
     ${r.areas.map(L => `<tr><th>${esc(L.a.name)}</th><td>${esc(MOUNT[L.a.mount].name)} · ${fmtArea(L.m2)} · ${L.mods.filter(m => m.on).length} แผง · เอียง ${L.a.tilt}° หันทิศ${dirName(L.face)} (${fmt(L.face)}°)</td></tr>`).join('')}
     </tbody></table>${r.warn.map(w => `<p>⚠ ${esc(w)}</p>`).join('')}

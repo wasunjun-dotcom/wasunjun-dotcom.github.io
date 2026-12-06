@@ -60,6 +60,23 @@ window.V3 = (() => {
         legs.forEach((m, i) => { const L = Lmap[m.ai], base = +L.a.height || 0, top = m.z - base; o.position.set(m.c[0], base + top/2, -m.c[1]); o.rotation.set(0, 0, 0); o.scale.set(1, top, 1); o.updateMatrix(); lg.setMatrixAt(i, o.matrix); });
         scene.add(lg); }
     }
+    // งานเสริมบนหลังคา: ทางเดิน / รางสายไฟ / ท่อน้ำ / ราวกันตก
+    const mats = {}, matOf = (c, m=0.3) => mats[c] ??= new THREE.MeshStandardMaterial({color:c, metalness:m, roughness:0.6});
+    const seg = (a, b, y, w, h, color) => { const dx = b[0]-a[0], dy = b[1]-a[1], len = Math.hypot(dx, dy); if (len < 0.05) return;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(len, h, w), matOf(color)); m.position.set((a[0]+b[0])/2, y, -(a[1]+b[1])/2);
+      m.rotation.y = Math.atan2(dy, dx); m.castShadow = true; scene.add(m); };
+    const RS = window.ROOF_SPEC || {guardPost:3, guardH:1.1};
+    for (const L of R.areas){ const f = L.feat || {}, base = +L.a.height || 0;
+      if (f.walk) seg(f.walk[0], f.walk[1], base + 0.1, 0.4, 0.04, 0xaab2bb);
+      if (f.tray) seg(f.tray[0], f.tray[1], base + 0.2, 0.1, 0.1, 0xd5d9de);
+      if (f.pipe) seg(f.pipe[0], f.pipe[1], base + 0.08, 0.04, 0.04, 0x2e9b5a);
+      if (f.guard){ const P_ = f.guard, posts = [];
+        P_.forEach((p, i) => { const q = P_[(i+1) % P_.length], len = Math.hypot(q[0]-p[0], q[1]-p[1]), k = Math.max(1, Math.ceil(len/RS.guardPost));
+          seg(p, q, base + RS.guardH, 0.05, 0.05, 0xe0b000); seg(p, q, base + RS.guardH/2, 0.04, 0.04, 0xe0b000);
+          for (let j = 0; j < k; j++) posts.push([p[0] + (q[0]-p[0])*j/k, p[1] + (q[1]-p[1])*j/k]); });
+        const pm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.06, RS.guardH, 0.06), matOf(0xe0b000), posts.length), o2 = new THREE.Object3D();
+        posts.forEach((p, i) => { o2.position.set(p[0], base + RS.guardH/2, -p[1]); o2.updateMatrix(); pm.setMatrixAt(i, o2.matrix); }); scene.add(pm); }
+    }
     // inverters + MDB next to the first area (outside its south-west corner)
     if (R.sys){ const L0 = R.areas[0], p0 = L0.poly.reduce((b, p) => (p[0]+p[1] < b[0]+b[1] ? p : b));
       const ig = new THREE.BoxGeometry(0.65, 0.9, 0.3), im = new THREE.MeshStandardMaterial({color:0xf0f2f5, roughness:0.5});

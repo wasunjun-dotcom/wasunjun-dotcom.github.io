@@ -30,10 +30,23 @@ window.INVERTERS = [
 // รูปแบบการติดตั้ง: tilt = มุมเอียง (°), orient P=แนวตั้ง L=แนวนอน, rows = จำนวนแผงซ้อนในโต๊ะ,
 // setback = ระยะร่นจากขอบ (ม.), height = ความสูงหลังคา (ม.), walk = ทางเดินทุกกี่แถว (0=ไม่มี),
 // sun = มุมแดดต่ำสุดที่ไม่ให้แถวบังกัน (° , 0 = ติดชิดไม่เว้นระยะเงา), lift = ความสูงแผงจากผิว (ม.)
+// group: string = จัดแผงเป็นกลุ่มละ 1 สตริง (คู่ 2 แถวจากสันลงชายคา) เว้น sgap ระหว่างกลุ่ม, grid = วางเต็มพื้นที่
+// ridge: center = สันกลางหลังคา (จั่ว), top = สันอยู่ขอบด้านเหนือ (เพิงหมาแหงน), none = ไม่มีสัน
+// ridgeSb = ระยะห่างจากสัน (ม.), wk/pipe/tray/guard = ทางเดินตามสัน / ท่อน้ำ / รางสายไฟตามสัน / ราวกันตกรอบขอบ ('1' = มี)
 window.MOUNTS = {
-  metal:  {name:'หลังคาเมทัลชีท (ยึดแนบหลังคา)', tilt:5,  orient:'P', rows:1, setback:0.6, height:6, walk:0, sun:0,  lift:0.12},
-  flat:   {name:'ดาดฟ้าคอนกรีต (ขาตั้งเอียง)',     tilt:10, orient:'L', rows:1, setback:1.0, height:9, walk:0, sun:30, lift:0.25},
-  ground: {name:'พื้นดิน / Solar farm',            tilt:15, orient:'P', rows:2, setback:3.0, height:0, walk:0, sun:30, lift:0.6}
+  metal:  {name:'หลังคาเมทัลชีท (ยึดแนบหลังคา)', tilt:5,  orient:'P', rows:1, setback:1.2, height:6, walk:0, sun:0,  lift:0.12,
+           group:'string', sgap:0.5, ridge:'center', ridgeSb:1.2, wk:'1', pipe:'1', tray:'1', guard:'1'},
+  flat:   {name:'ดาดฟ้าคอนกรีต (ขาตั้งเอียง)',     tilt:10, orient:'L', rows:1, setback:1.0, height:9, walk:0, sun:30, lift:0.25,
+           group:'grid', sgap:0.5, ridge:'none', ridgeSb:1.2, wk:'0', pipe:'1', tray:'1', guard:'1'},
+  ground: {name:'พื้นดิน / Solar farm',            tilt:15, orient:'P', rows:2, setback:3.0, height:0, walk:0, sun:30, lift:0.6,
+           group:'grid', sgap:0.5, ridge:'none', ridgeSb:0, wk:'0', pipe:'0', tray:'0', guard:'0'}
+};
+// ข้อกำหนดงานเสริมบนหลังคา
+window.ROOF_SPEC = {
+  walkW:0.4, walkSec:2.4,          // ทางเดิน กว้าง 0.4 ม. ท่อนละ 2.4 ม.
+  tapEvery:25, pumpRun:15,         // ก๊อกทุก 25 ม., ท่อเมนไปปั๊ม 15 ม. (+ ความสูงอาคาร)
+  guardPost:3, guardH:1.1,         // ราวกันตก เสาทุก 3 ม. สูง 1.1 ม.
+  traySup:1.5                      // ขายึดรางทุก 1.5 ม.
 };
 
 // สาย CV (Cu) ทนกระแสโดยประมาณ (A) เดินในราง/ท่อ และความต้านทาน (Ω/km)
@@ -73,5 +86,9 @@ window.PRICES = {
   acspd3:6500, acspd1:2800, acbox:9000,   // ตู้ AC combiner (ตู้+บัสบาร์ ไม่รวมเบรกเกอร์)
   hdongle:6000, hlogger:42000, hmeter:6500, ct:1200,
   sstick:2500, slogger:15000, smeter:6000,
-  rod:1800, gw:55, lbl:3500
+  rod:1800, gw:55, lbl:3500,
+  wkr:1600,     // ทางเดินเหล็กฉีก XS-32 HDG กว้าง 0.4 ม. ต่อท่อน 2.4 ม. รวมขายึด (ประมาณการ)
+  grail:650, gpost:950,   // ราวกันตก ต่อเมตร (ท่อ HDG 2 ชั้น) / เสาราว ต่อต้น รวมแผ่นยึด (ประมาณการ)
+  tray:650, traysup:180,  // รางเคเบิล HDG 100×100 มม. มีฝา ต่อเมตร / ขายึดราง ต่อชุด (ประมาณการ)
+  pipe:85, pfit:30, tap:450, pvalve:1500   // ท่อ PPR 3/4" PN20 ต่อเมตร / ข้อต่อ+แคลมป์ ต่อเมตรท่อ / ก๊อก / วาล์วต้นทาง (ประมาณการ)
 };
