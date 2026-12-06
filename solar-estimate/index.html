@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b3d6b">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<title>PWS Solar Estimate</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-tab="map">
+<header>
+  <h1>PWS Solar Estimate<small id="pname">โครงการใหม่</small></h1>
+  <button id="btnProj" class="hbtn">โครงการ</button>
+</header>
+<nav id="tabs">
+  <button data-t="map" class="on">1 พื้นที่</button>
+  <button data-t="design">2 ออกแบบ</button>
+  <button data-t="d3">3 ภาพ 3D</button>
+  <button data-t="boq">4 BOQ</button>
+</nav>
+
+<main>
+  <section id="pane-map">
+    <form id="search" autocomplete="off">
+      <input id="q" type="search" placeholder="ค้นหาสถานที่ / 13.7563, 100.5018 / ลิงก์ Google Maps">
+      <button type="submit">ไป</button>
+      <button type="button" id="gps" title="ตำแหน่งปัจจุบัน">ตำแหน่งฉัน</button>
+    </form>
+    <div id="sres" class="hide"></div>
+    <div id="mapwrap">
+      <div id="map"></div>
+      <div id="hint" class="hide"></div>
+    </div>
+    <div class="tools">
+      <span class="idle">
+        <button id="drawPv" class="b-pv">+ พื้นที่ติดตั้ง</button>
+        <button id="drawEx" class="b-ex">+ สิ่งกีดขวาง</button>
+        <a id="gearth" class="b-lnk" href="#" target="_blank" rel="noopener">เปิด Google Earth</a>
+      </span>
+      <span class="busy">
+        <button id="undo">ย้อนจุด</button>
+        <button id="cancel">ยกเลิก</button>
+        <button id="finish" class="b-ok">เสร็จ</button>
+      </span>
+    </div>
+    <div id="stats"></div>
+  </section>
+
+  <section id="pane-design">
+    <div id="summary" class="card"></div>
+    <h2>พื้นที่</h2>
+    <div id="areas"></div>
+    <h2>แผงและอินเวอร์เตอร์</h2>
+    <div id="cfg" class="card"></div>
+  </section>
+
+  <section id="pane-d3">
+    <div id="d3host"><div id="d3msg">ยังไม่มีพื้นที่ — ขีดพื้นที่ในแท็บ 1 ก่อน</div></div>
+    <div class="tools">
+      <button id="v3top">มุมบน</button>
+      <button id="v3iso">มุมเฉียง</button>
+      <button id="v3sat">ภาพดาวเทียม เปิด/ปิด</button>
+      <button id="v3png">บันทึกภาพ</button>
+    </div>
+    <p class="note">ภาพจำลองเพื่อประเมินเบื้องต้น ตัวอาคารเป็นทรงกล่องตามเส้นที่ขีด ความสูงตั้งได้ในแท็บ 2</p>
+  </section>
+
+  <section id="pane-boq">
+    <div id="boqhead" class="card"></div>
+    <div class="tools wrap">
+      <button id="csv">ดาวน์โหลด Excel (CSV)</button>
+      <button id="report" class="b-ok">รายงาน PDF</button>
+      <button id="png2d">บันทึกภาพผัง</button>
+      <button id="claude">คัดลอกข้อมูลให้ Claude</button>
+      <button id="priceSave">จำราคาที่แก้</button>
+      <button id="priceBook">ราคาที่จำไว้</button>
+      <button id="boqReset">คืนค่าที่คำนวณ</button>
+    </div>
+    <div class="scroll"><table id="boq"></table></div>
+    <p class="note">แก้จำนวนและราคาในตารางได้ · ช่องสีเหลือง = แก้ในโครงการนี้ · ช่องสีฟ้า = ราคาที่จำไว้ ·
+      ราคาอ้างอิงเป็นราคาตลาดไทยโดยประมาณ (ไม่รวม VAT) จาก HomePro, GlobalHouse, Advice, RS และค่าประมาณการ ต้องขอใบเสนอราคาจริงและสำรวจหน้างานก่อนเสนอราคา</p>
+  </section>
+</main>
+
+<dialog id="dlg"><div id="dlgBody"></div></dialog>
+<div id="toast" class="hide"></div>
+<input type="file" id="importFile" accept=".json,application/json" class="hide">
+<div id="print"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="data.js"></script>
+<script src="view3d.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
