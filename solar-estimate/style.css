@@ -66,8 +66,21 @@ label.f>input,label.f>select{margin-top:2px;color:var(--ink)}
 body.drawing .tools .busy{display:flex}body.drawing .tools .idle{display:none}
 #stats{background:var(--g-main);border-top:2px solid var(--gold);color:#fff;padding:8px 12px calc(8px + env(safe-area-inset-bottom));font-size:14px;display:flex;flex-wrap:wrap;gap:4px 16px}
 #stats b{font-size:17px;color:var(--gold-l)}
-.vtx{background:#fff;border:3px solid var(--navy);border-radius:50%;width:18px!important;height:18px!important;margin:-9px 0 0 -9px!important}
-.mid{background:#ffffffcc;border:1px solid var(--navy);border-radius:50%;width:16px!important;height:16px!important;margin:-8px 0 0 -8px!important;font-size:13px;line-height:13px;text-align:center;color:var(--navy);font-weight:700}
+.vtx{background:#fff;border:3px solid var(--navy);border-radius:50%;width:22px!important;height:22px!important;margin:-11px 0 0 -11px!important;box-shadow:0 1px 4px #0006}
+.vtx.dv{border-color:#e8a317}.vtx.first{background:#e8a317}
+.mid{background:#ffffffcc;border:1px solid var(--navy);border-radius:50%;width:20px!important;height:20px!important;margin:-10px 0 0 -10px!important;font-size:15px;line-height:17px;text-align:center;color:var(--navy);font-weight:700}
+@media (pointer:coarse){
+  .vtx{width:30px!important;height:30px!important;margin:-15px 0 0 -15px!important}
+  .mid{width:26px!important;height:26px!important;margin:-13px 0 0 -13px!important;font-size:18px;line-height:23px}
+}
+#cross{display:none;position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;z-index:450;pointer-events:none;
+  background:linear-gradient(#ff2d2d,#ff2d2d) center/2px 100% no-repeat,linear-gradient(#ff2d2d,#ff2d2d) center/100% 2px no-repeat;filter:drop-shadow(0 0 1.5px #fff)drop-shadow(0 0 1px #fff)}
+#cross::after{content:'';position:absolute;left:50%;top:50%;width:8px;height:8px;margin:-5px 0 0 -5px;border:1px solid #fff;border-radius:50%}
+body.aim #cross{display:block}body.drawing #mapLegend{display:none}
+#cross{z-index:1001}
+.tools #addPt{display:none}body.aim .tools #addPt{display:inline-block;font-weight:700}
+.tools .tg{opacity:.6}.tools .tg.on{opacity:1;background:var(--navy);color:#fff;border-color:var(--navy)}
+#hint{white-space:normal;text-align:center}
 .elen{background:none;border:0}
 .elen span{display:inline-block;transform:translate(-50%,-50%);background:#000b;color:#fff;font-size:12px;padding:1px 6px;border-radius:8px;white-space:nowrap}
 /* summary */

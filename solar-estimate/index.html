@@ -36,15 +36,20 @@
     <div id="mapwrap">
       <div id="map"></div>
       <div id="hint" class="hide"></div>
+      <div id="cross" aria-hidden="true"></div>
     </div>
     <div class="tools">
       <span class="idle">
         <button id="drawPv" class="b-pv">+ พื้นที่ติดตั้ง</button>
         <button id="drawEx" class="b-ex">+ สิ่งกีดขวาง</button>
+        <button id="undoEdit" class="hide" title="ย้อนการแก้ไขจุดล่าสุด">↶ ย้อนกลับ</button>
         <a id="gearth" class="b-lnk" href="#" target="_blank" rel="noopener">เปิด Google Earth</a>
       </span>
       <span class="busy">
-        <button id="undo">ย้อนจุด</button>
+        <button id="addPt" class="b-ok">+ วางจุด</button>
+        <button id="aim" class="tg" title="เลื่อนแผนที่ให้กากบาทตรงมุม แล้วกด + วางจุด">⌖ เป้าเล็ง</button>
+        <button id="ortho" class="tg" title="จัดด้านให้ขนาน/ตั้งฉากกับด้านก่อนหน้าเมื่อเอียงไม่เกิน 12°">∟ มุมฉาก</button>
+        <button id="undo">↶ ย้อนจุด</button>
         <button id="cancel">ยกเลิก</button>
         <button id="finish" class="b-ok">เสร็จ</button>
       </span>

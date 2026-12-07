@@ -489,19 +489,56 @@ map.on('moveend', () => { const c = map.getCenter(); S.center = [c.lat, c.lng]; 
 function updateEarth(){ const c = map.getCenter(); $('#gearth').href = `https://earth.google.com/web/@${c.lat.toFixed(6)},${c.lng.toFixed(6)},30a,250d,35y,0h,0t,0r`; }
 
 let drawing = null, selId = null;
-function startDraw(kind){ drawing = {kind, pts:[]}; map.doubleClickZoom.disable(); document.body.classList.add('drawing'); renderDraw(); }
-function endDraw(){ drawing = null; gDraw.clearLayers(); map.doubleClickZoom.enable(); document.body.classList.remove('drawing'); $('#hint').classList.add('hide'); }
+// วาดบนมือถือให้แม่น: (1) จุดที่วางแล้วลากแก้ได้ทันที (2) โหมดเป้าเล็ง = เลื่อนแผนที่ให้กากบาทตรงมุม แล้วกด "+ วางจุด"
+// (3) มุมฉาก = ด้านใหม่ที่เอียงจากด้านก่อนไม่เกิน ±12° จะถูกจัดให้ขนาน/ตั้งฉากพอดี (4) ย้อนกลับการแก้ไขจุดหลังวาดเสร็จ
+const coarse = matchMedia('(pointer:coarse)').matches;
+const DRAW_LS = 'pws-est-draw';
+const drawOpt = (() => { try { return {aim:coarse, ortho:true, ...JSON.parse(localStorage.getItem(DRAW_LS) || '{}')}; } catch(e) { return {aim:coarse, ortho:true}; } })();
+const saveDrawOpt = () => { try { localStorage.setItem(DRAW_LS, JSON.stringify(drawOpt)); } catch(e) {} };
+const gPrev = L.layerGroup().addTo(map);
+function syncDrawUi(){ document.body.classList.toggle('aim', !!(drawing && drawOpt.aim));
+  $('#aim').classList.toggle('on', drawOpt.aim); $('#aim').setAttribute('aria-pressed', drawOpt.aim);
+  $('#ortho').classList.toggle('on', drawOpt.ortho); $('#ortho').setAttribute('aria-pressed', drawOpt.ortho); }
+function startDraw(kind){ drawing = {kind, pts:[]}; selId = null; drawAreas(); map.doubleClickZoom.disable(); document.body.classList.add('drawing'); syncDrawUi(); renderDraw(); }
+function endDraw(){ drawing = null; gDraw.clearLayers(); gPrev.clearLayers(); map.doubleClickZoom.enable(); document.body.classList.remove('drawing', 'aim'); $('#hint').classList.add('hide'); }
+// จัดมุมฉาก: c ใหม่เทียบกับด้าน a→b ก่อนหน้า
+function snapPt(pts, c){
+  if (!drawOpt.ortho || pts.length < 2) return c;
+  const P = projOf([...pts, c]), a = P.xy(pts.at(-2)), b = P.xy(pts.at(-1)), q = P.xy(c);
+  const ux = b[0]-a[0], uy = b[1]-a[1], ul = Math.hypot(ux, uy); if (ul < 0.01) return c;
+  const u = [ux/ul, uy/ul], n = [-u[1], u[0]], v = [q[0]-b[0], q[1]-b[1]], al = v[0]*u[0] + v[1]*u[1], pe = v[0]*n[0] + v[1]*n[1];
+  const ang = Math.atan2(Math.abs(pe), Math.abs(al))/D2R, T = 12;
+  if (ang < T) return P.ll([b[0] + u[0]*al, b[1] + u[1]*al]);
+  if (ang > 90 - T) return P.ll([b[0] + n[0]*pe, b[1] + n[1]*pe]);
+  return c;
+}
+function addPt(ll){ if (!drawing) return; drawing.pts.push(snapPt(drawing.pts, ll)); renderDraw(); }
+function edgeTxt(p, c){ const P = projOf([p, c]), a = P.xy(p), b = P.xy(c); return fmt(Math.hypot(b[0]-a[0], b[1]-a[1]), 2); }
+function renderPrev(){
+  gPrev.clearLayers(); if (!drawing || !drawOpt.aim) return;
+  const p = drawing.pts, c0 = map.getCenter(), c = snapPt(p, [c0.lat, c0.lng]), col = drawing.kind === 'ex' ? EQ.ex.c : EQ.area.c;
+  if (p.length){ L.polyline([p.at(-1), c], {color:col, weight:2, dashArray:'2 5', interactive:false}).addTo(gPrev);
+    if (p.length >= 2) L.polyline([c, p[0]], {color:col, weight:1, dashArray:'2 6', opacity:0.6, interactive:false}).addTo(gPrev);
+    $('#hint').textContent = `ด้านถัดไป ${edgeTxt(p.at(-1), c)} ม.${drawOpt.ortho && (c[0] !== c0.lat || c[1] !== c0.lng) ? ' · จัดมุมฉาก' : ''} · เลื่อนแผนที่ให้กากบาทตรงมุม แล้วกด "+ วางจุด"`; }
+  else $('#hint').textContent = 'เลื่อนแผนที่ให้กากบาทตรงมุมแรก แล้วกด "+ วางจุด"';
+}
 function renderDraw(){
   gDraw.clearLayers(); if (!drawing) return;
   const col = drawing.kind === 'ex' ? EQ.ex.c : EQ.area.c, p = drawing.pts;
-  if (p.length > 1) L.polyline(p, {color:col, weight:3, dashArray:'6 4', interactive:false}).addTo(gDraw);
-  p.forEach((q, i) => L.circleMarker(q, {radius:i ? 6 : 9, color:'#fff', weight:2, fillColor:col, fillOpacity:1}).addTo(gDraw)
-    .on('click', ev => { L.DomEvent.stopPropagation(ev); if (i === 0 && p.length >= 3) finishDraw(); }));
+  let line = null; if (p.length > 1) line = L.polyline(p, {color:col, weight:3, dashArray:'6 4', interactive:false}).addTo(gDraw);
+  p.forEach((q, i) => {
+    const mk = L.marker(q, {draggable:true, icon:L.divIcon({className:'vtx dv' + (i ? '' : ' first'), iconSize:[22,22]}), title:i ? 'ลากเพื่อแก้ตำแหน่ง' : 'จุดแรก — แตะเพื่อปิดรูป'}).addTo(gDraw);
+    mk.on('drag', e => { const ll = e.target.getLatLng(); p[i] = [ll.lat, ll.lng]; line && line.setLatLngs(p); renderPrev(); });
+    mk.on('dragend', renderDraw);
+    mk.on('click', ev => { L.DomEvent.stopPropagation(ev); if (i === 0 && p.length >= 3) finishDraw(); });
+  });
   let msg = drawing.kind === 'ex' ? 'แตะมุมสิ่งกีดขวาง (ช่องแสง ถังน้ำ ห้องเครื่อง)' : 'แตะมุมพื้นที่ติดตั้งทีละจุด';
-  if (p.length >= 2){ const P = projOf(p), a = P.xy(p.at(-2)), b = P.xy(p.at(-1)); msg = `ด้านล่าสุด ${fmt(Math.hypot(b[0]-a[0], b[1]-a[1]),2)} ม.`; }
-  if (p.length >= 3) msg += ` · พื้นที่ ${fmt(areaM2(p))} ตร.ม. · แตะจุดแรกหรือ "เสร็จ"`;
+  if (p.length >= 2) msg = `ด้านล่าสุด ${edgeTxt(p.at(-2), p.at(-1))} ม.`;
+  if (p.length >= 3) msg += ` · พื้นที่ ${fmt(areaM2(p))} ตร.ม. · ลากจุดเพื่อแก้ · แตะจุดแรกหรือ "เสร็จ"`;
   $('#hint').textContent = msg; $('#hint').classList.remove('hide');
+  if (drawOpt.aim) renderPrev();
 }
+map.on('move', () => { if (drawing && drawOpt.aim) renderPrev(); });
 function finishDraw(){
   if (!drawing || drawing.pts.length < 3){ toast('ต้องมีอย่างน้อย 3 จุด'); return; }
   const a = newArea(drawing.kind, drawing.pts); S.areas.push(a); selId = a.id; endDraw(); compute(); renderForms();
@@ -513,7 +550,12 @@ function newArea(kind, pts){
   const mt = S.areas.find(a => a.kind === 'pv')?.mount || 'metal', M = MOUNT[mt];
   return {id:uid(), kind, name:'พื้นที่ '+n, pts, mount:mt, tilt:M.tilt, orient:M.orient, rows:M.rows, setback:M.setback, face:'auto', faceDeg:180, height:M.height, walk:M.walk, sun:M.sun};
 }
-map.on('click', e => { if (!drawing) return; drawing.pts.push([e.latlng.lat, e.latlng.lng]); renderDraw(); });
+map.on('click', e => { if (!drawing || drawOpt.aim) return; addPt([e.latlng.lat, e.latlng.lng]); });
+// ย้อนกลับการแก้ไขจุดของพื้นที่ (ลาก / เพิ่ม / ลบจุด)
+const hist = [];
+function pushHist(a){ hist.push({id:a.id, pts:a.pts.map(p => [...p])}); if (hist.length > 50) hist.shift(); $('#undoEdit').classList.remove('hide'); }
+$('#undoEdit').onclick = () => { const h = hist.pop(); if (h){ const a = S.areas.find(x => x.id === h.id); if (a){ a.pts = h.pts; selId = a.id; compute(); renderForms(); toast('ย้อนกลับแล้ว'); } }
+  $('#undoEdit').classList.toggle('hide', !hist.length); };
 
 const polys = {};
 function drawAreas(){
@@ -532,11 +574,12 @@ function editHandles(a, pg){
     const q = a.pts[(i+1) % a.pts.length], A = P.xy(p), B = P.xy(q);
     L.marker([(p[0]+q[0])/2, (p[1]+q[1])/2], {interactive:false, icon:L.divIcon({className:'elen', html:`<span>${fmt(Math.hypot(B[0]-A[0], B[1]-A[1]),1)} ม.</span>`})}).addTo(gEdit);
     L.marker([(p[0]+q[0])/2, (p[1]+q[1])/2], {icon:L.divIcon({className:'mid', html:'+', iconSize:[16,16]}), title:'เพิ่มจุด'}).addTo(gEdit)
-      .on('click', ev => { L.DomEvent.stopPropagation(ev); a.pts.splice(i+1, 0, [(p[0]+q[0])/2, (p[1]+q[1])/2]); compute(); });
-    const mk = L.marker(p, {draggable:true, icon:L.divIcon({className:'vtx', iconSize:[18,18]}), title:'ลากเพื่อย้าย · คลิกขวา/กดค้างเพื่อลบ'}).addTo(gEdit);
+      .on('click', ev => { L.DomEvent.stopPropagation(ev); pushHist(a); a.pts.splice(i+1, 0, [(p[0]+q[0])/2, (p[1]+q[1])/2]); compute(); });
+    const mk = L.marker(p, {draggable:true, icon:L.divIcon({className:'vtx', iconSize:[22,22]}), title:'ลากเพื่อย้าย · คลิกขวา/กดค้างเพื่อลบ'}).addTo(gEdit);
+    mk.on('dragstart', () => pushHist(a));
     mk.on('drag', e => { const ll = e.target.getLatLng(); a.pts[i] = [ll.lat, ll.lng]; pg.setLatLngs(a.pts); });
     mk.on('dragend', () => compute());
-    mk.on('contextmenu', ev => { L.DomEvent.stopPropagation(ev); if (a.pts.length <= 3){ toast('ต้องเหลืออย่างน้อย 3 จุด'); return; } a.pts.splice(i, 1); compute(); });
+    mk.on('contextmenu', ev => { L.DomEvent.stopPropagation(ev); if (a.pts.length <= 3){ toast('ต้องเหลืออย่างน้อย 3 จุด'); return; } pushHist(a); a.pts.splice(i, 1); compute(); toast('ลบจุดแล้ว — กด "ย้อนกลับ" ถ้าลบผิด'); });
   });
 }
 // งานเสริมบนหลังคา: [ชนิด, จุด xy, ปิดรูป?, สี, ความหนาเส้น(px), เส้นประ]
@@ -571,6 +614,9 @@ $('#search').addEventListener('submit', async e => {
 $('#gps').onclick = () => navigator.geolocation ? navigator.geolocation.getCurrentPosition(p => map.setView([p.coords.latitude, p.coords.longitude], 19), () => toast('อ่านตำแหน่งไม่ได้'), {enableHighAccuracy:true}) : toast('อุปกรณ์ไม่รองรับ');
 $('#drawPv').onclick = () => startDraw('pv'); $('#drawEx').onclick = () => startDraw('ex');
 $('#undo').onclick = () => { if (drawing){ drawing.pts.pop(); renderDraw(); } };
+$('#addPt').onclick = () => { const c = map.getCenter(); addPt([c.lat, c.lng]); };
+$('#aim').onclick = () => { drawOpt.aim = !drawOpt.aim; saveDrawOpt(); syncDrawUi(); gPrev.clearLayers(); renderDraw(); };
+$('#ortho').onclick = () => { drawOpt.ortho = !drawOpt.ortho; saveDrawOpt(); syncDrawUi(); renderDraw(); toast(drawOpt.ortho ? 'เปิดจัดมุมฉาก' : 'ปิดจัดมุมฉาก'); };
 $('#cancel').onclick = endDraw; $('#finish').onclick = finishDraw;
 
 /* ---------- design forms ---------- */
