@@ -25,29 +25,42 @@ window.V3 = (() => {
   const hipZ = (h, p) => h.base + h.k*Math.max(0, Math.min(...h.E.map(e => e.n[0]*(p[0]-e.p[0]) + e.n[1]*(p[1]-e.p[1]))));
   const roofAt = (L, p) => L?.gab ? L.gab.top - L.gab.k*Math.abs(rot(p, -L.gab.ang)[1] - L.gab.yr) : L?.hip ? hipZ(L.hip, p) : +L?.a.height || 0;
   // อาคารหลังคาปั้นหยา: ผนังสูงเท่าชายคาทุกด้าน + หลังคาระนาบละขอบ
-  function hipRoof(L){ const h = L.hip, V = [], tri = (a, b, c) => V.push(...a, ...b, ...c), w = (p, z) => [p[0], z, -p[1]];
-    L.poly.forEach((p, i) => { const q = L.poly[(i+1) % L.poly.length]; tri(w(p, 0), w(q, 0), w(q, h.base)); tri(w(p, 0), w(q, h.base), w(p, h.base)); });
-    for (const F of h.faces){ const fs = THREE.ShapeUtils.triangulateShape(F.map(p => new THREE.Vector2(p[0], p[1])), []);
-      for (const [a, b, c] of fs) tri(w(F[a], hipZ(h, F[a])), w(F[b], hipZ(h, F[b])), w(F[c], hipZ(h, F[c]))); }
-    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(V, 3)); geo.computeVertexNormals();
-    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({color:0xd9dde2, roughness:0.85, side:THREE.DoubleSide}));
-    m.castShadow = m.receiveShadow = true; scene.add(m); return m; }
-  function gable(L){ const g = L.gab, poly = L.poly, R_ = p => rot(p, -g.ang), z = p => g.top - g.k*Math.abs(R_(p)[1] - g.yr);
-    const V = [], tri = (a, b, c) => V.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]), w = (p, h) => [p[0], h, -p[1]];
+  // คานยาว (ครอบสัน/ครอบตะเข้) ระหว่างจุด 3 มิติ A → B
+  function bar(A, B, wd, ht, color){ const a = new THREE.Vector3(...A), b = new THREE.Vector3(...B), len = a.distanceTo(b); if (len < 0.05) return;
+    const m = new THREE.Mesh(new THREE.BoxGeometry(wd, ht, len), new THREE.MeshStandardMaterial({color, roughness:0.6, metalness:0.2}));
+    m.position.copy(a).add(b).multiplyScalar(0.5); m.lookAt(b); m.castShadow = true; scene.add(m); }
+  /* อาคารหลังคาลาด: walls = [u, v, z_u, z_v] (ผนังจากพื้นถึงขอบหลังคา), faces = ระนาบหลังคา (รูปบนแปลน), zf = ความสูงผิวหลังคา
+     แต่ละระนาบใส่เฉดสีตามทิศที่หัน (เห็นรูปทรงชัดแม้หลังคาลาดน้อย) + ครอบสัน/ตะเข้ สีเข้ม ตรงเส้นที่ 2 ระนาบชนกัน */
+  function slopedBuilding(walls, faces, zf){ const V = [], C = [], w = (p, z) => [p[0], z, -p[1]];
+    const put = (pts, c) => { for (const p of pts){ V.push(...p); C.push(c.r, c.g, c.b); } }, wc = new THREE.Color(0xe7e9ec);
+    for (const [u, v, zu, zv] of walls) put([w(u, 0), w(v, 0), w(v, zv), w(u, 0), w(v, zv), w(u, zu)], wc);
+    const seen = {}, caps = [], K = p => p[0].toFixed(2) + ',' + p[1].toFixed(2);
+    for (const F of faces){ const P3 = F.map(p => w(p, zf(p)));
+      let nx = 0, ny = 0, nz = 0; P3.forEach((a, i) => { const b = P3[(i+1) % P3.length]; nx += (a[1]-b[1])*(a[2]+b[2]); ny += (a[2]-b[2])*(a[0]+b[0]); nz += (a[0]-b[0])*(a[1]+b[1]); });
+      if (ny < 0){ nx = -nx; nz = -nz; }
+      const hl = Math.hypot(nx, nz), d = hl > 1e-9 ? (nx*0.5 + nz*0.87)/hl : 0;   // แสงจากทิศใต้ค่อนตะวันออก
+      const col = new THREE.Color(0xaab7c4).multiplyScalar(0.8 + 0.2*d);
+      for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(F.map(p => new THREE.Vector2(p[0], p[1])), [])) put([P3[a], P3[b], P3[c]], col);
+      F.forEach((p, i) => { const q = F[(i+1) % F.length], k = [K(p), K(q)].sort().join('|'); if (k.split('|')[0] === k.split('|')[1]) return;
+        if (seen[k]) caps.push([p, q]); else seen[k] = 1; }); }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(V, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({color:0xffffff, vertexColors:true, roughness:0.85, side:THREE.DoubleSide}));
+    m.castShadow = m.receiveShadow = true; scene.add(m);
+    for (const [p, q] of caps) bar(w(p, zf(p) + 0.06), w(q, zf(q) + 0.06), 0.35, 0.1, 0x5f6b78);   // ครอบสัน / ครอบตะเข้
+    return m; }
+  // อาคารหลังคาปั้นหยา: ผนังสูงเท่าชายคาทุกด้าน + หลังคาระนาบละขอบ
+  function hipRoof(L){ const h = L.hip;
+    return slopedBuilding(L.poly.map((p, i) => [p, L.poly[(i+1) % L.poly.length], h.base, h.base]), h.faces, p => hipZ(h, p)); }
+  function gable(L){ const g = L.gab, poly = L.poly, R_ = p => rot(p, -g.ang), z = p => g.top - g.k*Math.abs(R_(p)[1] - g.yr), walls = [];
     // ผนัง: แบ่งขอบตรงจุดข้ามสันเพื่อให้ขอบบนหักตามจั่ว
     poly.forEach((p, i) => { const q = poly[(i+1) % poly.length], yp = R_(p)[1] - g.yr, yq = R_(q)[1] - g.yr;
       const parts = yp*yq < 0 ? (s => { const x = [p[0] + (q[0]-p[0])*s, p[1] + (q[1]-p[1])*s]; return [[p, x], [x, q]]; })(yp/(yp - yq)) : [[p, q]];
-      for (const [u, v] of parts){ tri(w(u, 0), w(v, 0), w(v, z(v))); tri(w(u, 0), w(v, z(v)), w(u, z(u))); } });
-    // หลังคา: ตัดรูปเป็น 2 ฝั่งของสัน แล้วสามเหลี่ยมแต่ละฝั่ง (ผิวเรียบเป็นระนาบ)
+      for (const [u, v] of parts) walls.push([u, v, z(u), z(v)]); });
+    // หลังคา: ตัดรูปเป็น 2 ฝั่งของสัน (ผิวเรียบเป็นระนาบ)
     const clip = sgn => { const out = [];
       poly.forEach((p, i) => { const q = poly[(i+1) % poly.length], dp = sgn*(R_(p)[1] - g.yr), dq = sgn*(R_(q)[1] - g.yr);
         if (dp >= 0) out.push(p); if (dp*dq < 0){ const s = dp/(dp - dq); out.push([p[0] + (q[0]-p[0])*s, p[1] + (q[1]-p[1])*s]); } }); return out; };
-    for (const sgn of [-1, 1]){ const pc = clip(sgn); if (pc.length < 3) continue;
-      const fs = THREE.ShapeUtils.triangulateShape(pc.map(p => new THREE.Vector2(p[0], p[1])), []);
-      for (const [a, b, c] of fs) tri(w(pc[a], z(pc[a])), w(pc[b], z(pc[b])), w(pc[c], z(pc[c]))); }
-    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(V, 3)); geo.computeVertexNormals();
-    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({color:0xd9dde2, roughness:0.85, side:THREE.DoubleSide}));
-    m.castShadow = m.receiveShadow = true; scene.add(m); return m; }
+    return slopedBuilding(walls, [clip(-1), clip(1)].filter(f => f.length >= 3), z); }
   // กลุ่มของห้อง/ผนังอินเวอร์เตอร์: พิกัดภายใน x = แนวยาว, y = ลึก (ด้านหลัง y = D ชิดผนังอาคาร)
   // มีจุดที่จิ้มบนแผนที่ (R.place) → ย้าย+หมุนไปตรงนั้น · ไม่มี → วางนอกมุมตะวันตกเฉียงใต้ของพื้นที่แรกแบบเดิม
   function roomGroup(R, p0, AW, AD){ G = new THREE.Group(); const p = R.place;

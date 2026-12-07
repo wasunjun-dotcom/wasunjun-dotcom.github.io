@@ -127,9 +127,11 @@ function layoutOne(a, mod, exs, P, win){
     const sg = Math.max(0, +ao(a, 'sgap') || 0), bw = 2*mw + gap, bp = bw + sg;
     const ok = (x, y) => fitsR(x, y) && fitsR(x + stepX, y);
     let bestN = -1;
-    for (let o = 0; o < 4; o++){
+    // _ph = บังคับตำแหน่งกลุ่มให้ตรงแนวกับระนาบฝั่งตรงข้าม (ปั้นหยา) แทนการหาเอง
+    const starts = a._ph != null ? [x0 + md(a._ph - x0, bp)] : [0, 1, 2, 3].map(o => x0 + o*bp/4);
+    for (const sx of starts){
       const out = [];
-      for (let bx = x0 + o*bp/4; bx + bw <= x1 + 1e-6; bx += bp){
+      for (let bx = sx; bx + bw <= x1 + 1e-6; bx += bp){
         let y = y0;
         while (y + depth <= y1 + 1e-6){
           if (!ok(bx, y)){ y += 0.1; continue; }
@@ -143,9 +145,10 @@ function layoutOne(a, mod, exs, P, win){
     }
   } else {
     const cells = (x1-x0)/stepX * (y1-y0)/pitch, steps = cells > 30000 ? 1 : cells > 6000 ? 2 : 4;
-    for (let oy=0; oy<steps; oy++) for (let ox=0; ox<steps; ox++){
+    const sxs = a._ph != null ? [x0 + md(a._ph - x0, stepX)] : Array.from({length:steps}, (_, ox) => x0 + ox*stepX/steps);
+    for (let oy=0; oy<steps; oy++) for (const sx of sxs){
       const out = []; let y = y0 + oy*pitch/steps, r = 0, w = 0;
-      while (y + depth <= y1){ for (let x = x0 + ox*stepX/steps, c = 0; x + mw <= x1; x += stepX, c++) if (fitsR(x, y)) out.push({x, y, r, c});
+      while (y + depth <= y1){ for (let x = sx, c = 0; x + mw <= x1; x += stepX, c++) if (fitsR(x, y)) out.push({x, y, r, c});
         r++; y += pitch; if (walk && r % walk === 0){ y += walkW; w++; } }
       if (out.length > best.length){ best = out; walks = w; }
     }
@@ -205,8 +208,12 @@ function layoutOne(a, mod, exs, P, win){
     lposts:feat.life ? Math.ceil(segLen(feat.life)/window.ROOF_SPEC.lifePost) + 1 : 0, guard:feat.guard ? edgesOf(poly).reduce((s, [p, q]) => s + len3(p, q), 0) : 0,
     posts:feat.guard ? edgesOf(poly).reduce((s, [p, q]) => s + Math.ceil(len3(p, q)/window.ROOF_SPEC.guardPost), 0) : 0};
   return {a, ang, face:yr == null ? face : faceS, faceN:(ridge === 'center' || ridge === 'line') ? faceN : null, mw, ml, n, t, stepX, pitch, mods, cells:best.length, walks, spanX:x1-x0,
-    m2:shoelace(poly), per:perim(poly), lon, ff, poly, blockMode:!!blockMode, shortN, mergeN, feat, ridge, yr, gab};
+    m2:shoelace(poly), per:perim(poly), lon, ff, poly, blockMode:!!blockMode, shortN, mergeN, feat, ridge, yr, gab,
+    // ตำแหน่งตาราง (ตามแนวขนานชายคา) ที่ใช้จริง — ใช้จัดแผงระนาบตรงข้ามให้ตรงกัน
+    ph:blockMode ? (blocks.length ? md(blocks[0].x, 2*mw + gap + Math.max(0, +ao(a, 'sgap') || 0)) : null) : (best.length ? md(best[0].x, stepX) : null),
+    perX:blockMode ? 2*mw + gap + Math.max(0, +ao(a, 'sgap') || 0) : stepX, widX:blockMode ? 2*mw + gap : mw};
 }
+const md = (v, m) => ((v % m) + m) % m;
 /* หลังคาปั้นหยา (ลาด 4 ฝั่ง หรือทุกขอบของรูปหลายเหลี่ยมนูน): แตะมุมหลังคาอย่างเดียว ระบบหาสัน + ตะเข้เอง
    ความสูงหลังคา = ชายคา + tan(มุม) × ระยะถึงขอบชายคาที่ใกล้ที่สุด → แต่ละขอบได้ 1 ระนาบ (สี่เหลี่ยม: คางหมู 2 + สามเหลี่ยม 2, จัตุรัส = พีระมิด) */
 function hipFaces(poly){
@@ -221,8 +228,16 @@ function hipFaces(poly){
 function layoutHip(a, mod, exs, P, win, poly){
   const {E, faces, d} = hipFaces(poly), t = (+a.tilt || 0)*D2R, base = +a.height || 0, subs = [];
   const off = {wk:'0', life:'0', pipe:'0', tray:'0', guard:'0'};
-  faces.forEach((f, fi) => { const e = f.e; let ang = Math.atan2(e.q[1]-e.p[1], e.q[0]-e.p[0]); if (rot(e.n, -ang)[1] < 0) ang += Math.PI;   // ชายคาอยู่ด้านล่าง (y ต่ำ) ของกรอบหมุน
-    const L = layoutOne({...a, ...off, pts:f.F.map(P.ll), _sub:true, _ang:ang, ridge:'_hip', ridgeLn:null}, mod, exs, P, win);
+  const FA = faces.map(f => { const e = f.e; let ang = Math.atan2(e.q[1]-e.p[1], e.q[0]-e.p[0]); if (rot(e.n, -ang)[1] < 0) ang += Math.PI; return {f, ang}; });   // ชายคาอยู่ด้านล่าง (y ต่ำ) ของกรอบหมุน
+  const run = (x, ph) => layoutOne({...a, ...off, pts:x.f.F.map(P.ll), _sub:true, _ang:x.ang, ridge:'_hip', ridgeLn:null, _ph:ph}, mod, exs, P, win);
+  // ระนาบที่หันตรงข้ามกัน (ชายคาขนานกัน) วางพร้อมกัน: กลุ่มแผงสองฝั่งสันตรงกันเป็นแนวเดียว (กรอบหมุนฝั่งตรงข้าม x กลับทิศ → สะท้อนตำแหน่ง)
+  const mir = L => L.ph == null ? null : md(-L.ph - L.widX, L.perX), res = [], done = new Set();
+  FA.forEach((x, i) => { if (done.has(i)) return; done.add(i);
+    const j = FA.findIndex((y, k) => !done.has(k) && x.f.e.n[0]*y.f.e.n[0] + x.f.e.n[1]*y.f.e.n[1] < -0.995);
+    if (j < 0){ res[i] = run(x); return; } done.add(j);
+    const A1 = run(x), B1 = run(FA[j], mir(A1)), B2 = run(FA[j]), A2 = run(x, mir(B2));
+    [res[i], res[j]] = A1.mods.length + B1.mods.length >= A2.mods.length + B2.mods.length ? [A1, B1] : [A2, B2]; });
+  FA.forEach(({f, ang}, fi) => { const L = res[fi];
     L.mods.forEach(m => { m.ang = ang; m.r = fi + '~' + m.r; if (m.blk) m.blk = fi + '~' + m.blk; });
     subs.push({L, f}); });
   const mods = subs.flatMap(s => s.L.mods), L0 = subs.reduce((b, s) => s.L.mods.length > (b?.mods.length ?? -1) ? s.L : b, null) || layoutOne({...a, _sub:true, ridge:'none'}, mod, exs, P, win);
@@ -743,17 +758,20 @@ let pendRidge = null, ridgeFor = null;
 const RIDGE_C = '#b45309';
 // "+ อาคาร": ถามก่อนว่ามีสันไหม — กันสับสนว่า 2 จุดแรกคือสันหลังคา ไม่ใช่มุมหลังคา
 function startBuilding(){ pendRidge = null; ridgeFor = null; pendRoof = null; if (drawing) endDraw();
-  openDlg(`<h3 style="margin-top:0">หลังคาอาคารนี้แบบไหน?</h3><div class="rfx">
+  openDlg(`<h3 style="margin-top:0">หลังคาอาคารนี้แบบไหน?</h3>
+    <div class="pitch"><b>ความชันหลังคา</b> ${[5, 10, 15, 20, 30].map(v => `<button type="button" data-pt="${v}" class="${v === pendPitch ? 'on' : ''}">${v}°</button>`).join('')}
+      <small>เมทัลชีท 5–10° · กระเบื้องบ้าน/ปั้นหยา 20–30° · แก้ภายหลังได้ในแท็บ 2</small></div><div class="rfx">
     <button data-bk="center">🏠 จั่ว (ลาด 2 ฝั่ง)<small>แตะมุมหลังคาทีละมุม (4 มุม) — ระบบวางสันกลางตามด้านยาวให้เอง</small></button>
     <button data-bk="hip">🛖 ปั้นหยา (ลาด 4 ฝั่ง)<small>แตะมุมหลังคา 4 มุม — ระบบหาสัน + ตะเข้ แบ่ง 4 ระนาบ วางแผงแยกแต่ละฝั่ง</small></button>
     <button data-bk="top">📐 เพิงหมาแหงน (ลาดฝั่งเดียว)<small>แตะมุมหลังคา — สันอยู่ขอบด้านเหนือ แผงหันใต้</small></button>
     <button data-bk="ridge">✏️ ขีดสันเอง (สันไม่อยู่กลาง / รูปทรงพิเศษ)<small>ขั้น 1: แตะ 2 จุด ปลายสันหัว-ท้าย → ขั้น 2: แตะมุมหลังคาทีละมุม</small></button>
     <button data-bk="none">⬜ ไม่มีสัน / ดาดฟ้า / พื้นดิน<small>แตะมุมหลังคาหรือพื้นที่ทีละมุมได้เลย</small></button></div>
     <p><button onclick="this.closest('dialog').close()">ยกเลิก</button></p>`);
+  document.querySelectorAll('[data-pt]').forEach(b => b.onclick = () => { pendPitch = +b.dataset.pt; document.querySelectorAll('[data-pt]').forEach(x => x.classList.toggle('on', x === b)); });
   document.querySelectorAll('[data-bk]').forEach(b => b.onclick = () => { $('#dlg').close(); const k = b.dataset.bk;
-    if (k === 'ridge'){ startDraw('ridge'); toast('ขั้น 1/2: แตะปลายสันหลังคา 2 จุด (หัว-ท้าย)'); }
+    if (k === 'ridge'){ pendRoof = 'line'; startDraw('ridge'); toast('ขั้น 1/2: แตะปลายสันหลังคา 2 จุด (หัว-ท้าย)'); }
     else { pendRoof = k; startDraw('pv'); toast(k === 'none' ? 'แตะมุมพื้นที่ทีละมุม' : `แตะมุมหลังคาทีละมุม — ${k === 'hip' ? 'ระบบหาสัน + ตะเข้ปั้นหยาให้เอง' : k === 'top' ? 'ระบบวางสันขอบด้านเหนือให้เอง' : 'ระบบวางสันกลางหลังคาให้เอง'}`); } }); }
-let pendRoof = null;   // ชนิดหลังคาที่เลือกตอนเพิ่มอาคาร (center/hip/top/none)
+let pendRoof = null, pendPitch = MOUNT.metal.tilt;   // ชนิดหลังคา (center/hip/top/none) + ความชัน ที่เลือกตอนเพิ่มอาคาร
 /* จัดสันหลังคาที่ขีดด้วยมือให้ตรง: หมุนให้ขนาน (หรือตั้งฉาก 90°) กับขอบหลังคาที่ใกล้เคียงที่สุด ถ้าเอียงไม่เกิน 20°
    ถ้าสันอยู่ใกล้กึ่งกลางหลังคา (ไม่เกิน 15% ของความลึก) ให้วางกึ่งกลางพอดี (หลังคาจั่ว) แล้วยืดให้ยาวถึงขอบหลังคา */
 function snapRidge(ln, pts){
@@ -817,7 +835,8 @@ function finishDraw(){
   let sn = null; if (a.kind === 'pv' && pendRidge){ sn = snapRidge(pendRidge, a.pts); a.ridgeLn = sn.ln; a.ridge = 'line'; } pendRidge = null;
   if (a.kind === 'pv' && pendRoof){ a.ridge = pendRoof;
     // หลังคามีสัน = เมทัลชีทแนบหลังคา (ถ้าอาคารก่อนหน้าเป็นดาดฟ้า/พื้นดิน ให้เปลี่ยนค่าตั้งต้นตามเมทัลชีท)
-    if (pendRoof !== 'none' && a.mount !== 'metal'){ const M = MOUNT.metal; Object.assign(a, {mount:'metal', tilt:M.tilt, orient:M.orient, rows:M.rows, setback:M.setback, height:M.height, walk:M.walk, sun:M.sun}); } }
+    if (pendRoof !== 'none' && a.mount !== 'metal'){ const M = MOUNT.metal; Object.assign(a, {mount:'metal', tilt:M.tilt, orient:M.orient, rows:M.rows, setback:M.setback, height:M.height, walk:M.walk, sun:M.sun}); }
+    if (pendRoof !== 'none') a.tilt = pendPitch; }
   if (a.kind === 'pv') pendRoof = null;
   S.areas.push(a); selId = a.id; endDraw(); compute(); renderForms();
   if (a.kind === 'pv' && !S.cat) setTimeout(askCat, 400);
@@ -1438,7 +1457,7 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.8.1';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.8.2';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
 const reloadApp = async () => {
