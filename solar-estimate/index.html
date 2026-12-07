@@ -41,7 +41,8 @@
     </div>
     <div class="tools">
       <span class="idle">
-        <button id="drawPv" class="b-pv">+ พื้นที่ติดตั้ง</button>
+        <span id="bldChips"></span>
+        <button id="drawPv" class="b-pv" title="ขั้น 1 ขีดสันหลังคา → ขั้น 2 แตะมุมหลังคา">+ อาคาร</button>
         <button id="drawEx" class="b-ex">+ สิ่งกีดขวาง</button>
         <button id="pinBtn" class="b-pin" title="แตะแผนที่ตรงจุดวางอินเวอร์เตอร์">📍 จุดติดตั้ง INV</button>
         <button id="undoEdit" class="hide" title="ย้อนการแก้ไขจุดล่าสุด">↶ ย้อนกลับ</button>
@@ -52,6 +53,7 @@
         <button id="aim" class="tg" title="เลื่อนแผนที่ให้กากบาทตรงมุม แล้วกด + วางจุด">⌖ เป้าเล็ง</button>
         <button id="ortho" class="tg" title="จัดด้านให้ขนาน/ตั้งฉากกับด้านก่อนหน้าเมื่อเอียงไม่เกิน 12°">∟ มุมฉาก</button>
         <button id="undo">↶ ย้อนจุด</button>
+        <button id="skipRidge" class="ridge-only">ข้าม (ไม่มีสัน)</button>
         <button id="cancel">ยกเลิก</button>
         <button id="finish" class="b-ok">เสร็จ</button>
       </span>

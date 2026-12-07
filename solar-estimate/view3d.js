@@ -58,7 +58,18 @@ window.V3 = (() => {
       else extrude(L.poly, 0.05, 0, 0x8c9a7a); }
     // obstacles: sit on the roof that contains them
     for (const a of S.areas.filter(x => x.kind === 'ex')){ const pts = a.pts.map(P.xy);
-      const host_ = R.areas.find(L => pip(pts[0], L.poly)); extrude(pts, 0.8, host_ ? +host_.a.height || 0 : 0, 0xc0504d, 0.9); }
+      const c = pts.reduce((s, p) => [s[0] + p[0]/pts.length, s[1] + p[1]/pts.length], [0, 0]);
+      const host_ = R.areas.find(L => pip(c, L.poly)), base = host_ ? +host_.a.height || 0 : 0, h = Math.max(+a.h || 0, 0.05);
+      if (a.ot === 'sky') extrude(pts, 0.06, base, 0x8fd0ff, 0.75);                       // สกายไลท์: เรียบไปกับหลังคา
+      else if (a.ot === 'jack'){ extrude(pts, h, base, 0xb9c2cb); extrude(pts, 0.12, base + h, 0x8a96a3); }   // แจ็คหลังคา: ยกเป็นสเต็ป + หลังคาบน
+      else if (a.ot === 'box') extrude(pts, h, base, 0x9a9da2);   // กล่อง: ปล่องลิฟต์/ห้องเครื่อง/ถังน้ำ
+      else if (a.ot === 'tree'){ const w = Math.max(+a.w || 3, 0.5), trunk = Math.max(h - w*0.8, 0.6);
+        const tg = new THREE.CylinderGeometry(0.15, 0.22, trunk, 8), tm = new THREE.Mesh(tg, new THREE.MeshStandardMaterial({color:0x6b4a2b, roughness:1}));
+        tm.position.set(c[0], base + trunk/2, -c[1]); tm.castShadow = true; scene.add(tm);
+        const cg = new THREE.SphereGeometry(w/2, 14, 10); cg.scale(1, Math.max((h - trunk)/w, 0.5), 1);
+        const cm = new THREE.Mesh(cg, new THREE.MeshStandardMaterial({color:0x3f7d3a, roughness:0.9}));
+        cm.position.set(c[0], base + trunk + Math.max(h - trunk, w*0.5)/2, -c[1]); cm.castShadow = cm.receiveShadow = true; scene.add(cm); }
+      else extrude(pts, 0.8, base, 0xc0504d, 0.9); }
     // modules
     const on = R.mods.filter(m => m.on), mod = R.mod;
     if (on.length){

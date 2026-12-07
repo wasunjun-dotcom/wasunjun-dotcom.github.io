@@ -50,6 +50,18 @@ const area2 = a => a.kind === 'pv';
 const fmtArea = m2 => { const rai = Math.floor(m2/1600), ngan = Math.floor((m2 - rai*1600)/400), wa = (m2 - rai*1600 - ngan*400)/4;
   return `${fmt(m2)} ตร.ม.` + (m2 >= 400 ? ` (${rai} ไร่ ${ngan} งาน ${fmt(wa)} ตร.วา)` : ''); };
 
+/* ---------- สิ่งกีดขวาง 4 แบบ ----------
+   poly = ขีดมุม · pt = แตะ 1 จุด แล้วสร้างรูปจากขนาด (แก้ขนาดได้ในแท็บ 2) · h = สูงจากหลังคา (ม.) · clr = ระยะห่างแผง (ม.) */
+const OBS = {
+  sky: {short:'สกายไลท์', name:'สกายไลท์ / ช่องแสง (เรียบ ไม่นูน)', draw:'poly', h:0.05, clr:0.3, icon:'🔲'},
+  jack:{short:'แจ็คหลังคา', name:'แจ็คหลังคา / หลังคาระบายความร้อน (ยกสเต็ป 1–2 ม.)', draw:'poly', h:1.5, clr:0.6, icon:'🏠'},
+  box: {short:'กล่อง', name:'กล่อง เช่น ปล่องลิฟต์ ห้องเครื่อง ถังน้ำ (ตั้งต้น 1×1 ม.)', draw:'pt', h:2, clr:0.6, w:1, l:1, icon:'⬛'},
+  tree:{short:'ต้นไม้', name:'ต้นไม้ (กำหนดความกว้างทรงพุ่ม/ความสูงได้)', draw:'pt', h:6, clr:2, clrRes:1, w:4, icon:'🌳'},
+};
+function shapeObs(a){ const P = projOf([a.ctr]), c = P.xy(a.ctr);
+  if (a.ot === 'tree'){ const r = Math.max(0.3, +a.w || 4)/2; return Array.from({length:12}, (_, i) => P.ll([c[0] + r*Math.cos(i*Math.PI/6), c[1] + r*Math.sin(i*Math.PI/6)])); }
+  const w = Math.max(0.2, +a.w || 1)/2, l = Math.max(0.2, +a.l || 1)/2; return [[-w,-l],[w,-l],[w,l],[-w,l]].map(q => P.ll([c[0] + q[0], c[1] + q[1]])); }
+
 /* ---------- layout one area ---------- */
 // ค่าของพื้นที่ (ถ้าโครงการเก่ายังไม่มีค่า ใช้ค่าตั้งต้นของรูปแบบติดตั้ง)
 const ao = (a, k) => a[k] ?? (MOUNT[a.mount] || MOUNT.metal)[k];
@@ -76,7 +88,10 @@ function layoutOne(a, mod, exs, P, win){
   const poly = a.pts.map(P.xy);
   // ทิศที่แผงหัน: auto = ตั้งฉากกับขอบที่ยาวที่สุด เลือกด้านที่หันไปทางใต้
   let ang;
+  const RL = a.ridge === 'line' && a.ridgeLn?.length === 2 && a.mount !== 'ground' ? a.ridgeLn.map(P.xy) : null;   // สันหลังคาที่ขีดเอง
   if (a.face === 'manual') ang = Math.PI - (+a.faceDeg || 180)*D2R;
+  else if (RL){ const e = Math.atan2(RL[1][1]-RL[0][1], RL[1][0]-RL[0][0]);   // แถวแผงขนานสัน
+    ang = Math.cos(e) >= 0 ? e : e + Math.PI; if (Math.abs(Math.cos(e)) < 1e-6) ang = Math.sin(e) > 0 ? e : e + Math.PI; }
   else { let best = 0, e = 0; edgesOf(poly).forEach(([p,q]) => { const l = Math.hypot(q[0]-p[0], q[1]-p[1]); if (l > best){ best = l; e = Math.atan2(q[1]-p[1], q[0]-p[0]); } });
     ang = Math.cos(e) >= 0 ? e : e + Math.PI; if (Math.abs(Math.cos(e)) < 1e-6) ang = Math.sin(e) > 0 ? e : e + Math.PI; }
   const face = ((Math.PI - ang)/D2R % 360 + 360) % 360;
@@ -101,7 +116,7 @@ function layoutOne(a, mod, exs, P, win){
   // สันหลังคา (ในกรอบหมุน: เส้น y = yr ขนานขอบยาว) — แผงต้องห่างสัน ridgeSb
   const ridge = a.mount === 'ground' ? 'none' : ao(a, 'ridge'), rsb = +ao(a, 'ridgeSb') || 0;
   const northUp = rot([0, 1], ang)[1] >= 0;   // แกน +y ในกรอบหมุนชี้ไปทางเหนือหรือไม่
-  const yr = ridge === 'center' ? (y0 + y1)/2 : ridge === 'top' ? (northUp ? y1 : y0) : null;
+  const yr = RL ? rot([(RL[0][0]+RL[1][0])/2, (RL[0][1]+RL[1][1])/2], -ang)[1] : ridge === 'line' ? (y0 + y1)/2 : ridge === 'center' ? (y0 + y1)/2 : ridge === 'top' ? (northUp ? y1 : y0) : null;
   const fitsR = (x, y) => fits(x, y) && (yr == null || y >= yr + rsb - 1e-6 || y + depth <= yr - rsb + 1e-6);
   const blockMode = ao(a, 'group') === 'string' && a.mount !== 'ground' && win;
   let best = [], walks = 0, blocks = [];
@@ -159,7 +174,7 @@ function layoutOne(a, mod, exs, P, win){
   const azOf = v => ((Math.atan2(v[0], v[1])/D2R) % 360 + 360) % 360;
   const faceS = yr == null ? face : azOf(rot([0, -1], ang)), faceN = azOf(rot([0, 1], ang));
   const ffOf = f => 1 - 0.006*(+a.tilt||0)*(1 - Math.cos((f-180)*D2R))/2;
-  const ff = mods.length && ridge === 'center' ? mods.reduce((s, m) => s + ffOf(m.side ? faceN : faceS), 0)/mods.length : ffOf(yr == null ? face : faceS);
+  const ff = mods.length && (ridge === 'center' || ridge === 'line') ? mods.reduce((s, m) => s + ffOf(m.side ? faceN : faceS), 0)/mods.length : ffOf(yr == null ? face : faceS);
   // งานเสริมตามแนวสัน: ทางเดิน / ท่อน้ำ / รางสายไฟ, และราวกันตกรอบขอบ (พิกัด xy จริง)
   const feat = {};
   if (yr != null){
@@ -168,7 +183,7 @@ function layoutOne(a, mod, exs, P, win){
       xs.push(p[0] + (y - p[1])*(q[0] - p[0])/(q[1] - p[1])); }); return xs.length >= 2 ? [Math.min(...xs) + 0.3, Math.max(...xs) - 0.3] : null; };
     const line = off => { const y = yr + into*off, s = span(y); return s && s[1] > s[0] ? [rot([s[0], y], ang), rot([s[1], y], ang)] : null; };
     // ในช่วงระยะห่างจากสัน: ทางเดินอยู่กลาง, ท่อน้ำด้านหนึ่ง, ไลฟ์ไลน์ + รางสายไฟอีกด้าน
-    const O = ridge === 'center' ? {walk:0, pipe:0.45, life:-0.4, tray:-0.75} : {tray:0.15, life:0.4, walk:0.7, pipe:1.0};
+    const O = (ridge === 'center' || ridge === 'line') ? {walk:0, pipe:0.45, life:-0.4, tray:-0.75} : {tray:0.15, life:0.4, walk:0.7, pipe:1.0};
     if (ao(a, 'wk') === '1') feat.walk = line(O.walk);
     if (ao(a, 'pipe') === '1') feat.pipe = line(O.pipe);
     if (ao(a, 'tray') === '1') feat.tray = line(O.tray);
@@ -179,7 +194,7 @@ function layoutOne(a, mod, exs, P, win){
   feat.len = {walk:segLen(feat.walk), pipe:segLen(feat.pipe), tray:segLen(feat.tray), life:segLen(feat.life),
     lposts:feat.life ? Math.ceil(segLen(feat.life)/window.ROOF_SPEC.lifePost) + 1 : 0, guard:feat.guard ? perim(poly) : 0,
     posts:feat.guard ? edgesOf(poly).reduce((s, [p, q]) => s + Math.ceil(Math.hypot(q[0]-p[0], q[1]-p[1])/window.ROOF_SPEC.guardPost), 0) : 0};
-  return {a, ang, face:yr == null ? face : faceS, faceN:ridge === 'center' ? faceN : null, mw, ml, n, t, stepX, pitch, mods, cells:best.length, walks, spanX:x1-x0,
+  return {a, ang, face:yr == null ? face : faceS, faceN:(ridge === 'center' || ridge === 'line') ? faceN : null, mw, ml, n, t, stepX, pitch, mods, cells:best.length, walks, spanX:x1-x0,
     m2:shoelace(poly), per:perim(poly), lon, ff, poly, blockMode:!!blockMode, shortN, mergeN, feat, ridge, yr};
 }
 
@@ -245,6 +260,7 @@ function sizeStrings(lens, mod){
 /* ---------- ตำแหน่งจุดติดตั้งอินเวอร์เตอร์ (จิ้มบนแผนที่) ----------
    ห้อง/ผนังอุปกรณ์หมุนให้ขนานกับขอบอาคารที่ใกล้ที่สุด ด้านหลัง (y = D) ชิดผนังนั้น
    จิ้มนอกอาคาร = ติดผนังด้านนอก (outdoor) · จิ้มในอาคาร = ติดผนังด้านใน (indoor, ภาพ 3D ซูมเข้าไปในอาคาร) */
+const PIN_MAX = 60;   // ม. — จุด INV ต้องอยู่ในอาคารหรือห่างขอบพื้นที่ไม่เกินนี้
 function placeRoom(out){
   const Lr = out.room, pin = S.room?.pin; if (!Lr || !pin || !out.P) return null;
   const q = out.P.xy(pin), AW = Math.max(Lr.AW || 0, Lr.W), AD = Math.max(Lr.AD || 0, Lr.D);
@@ -254,16 +270,38 @@ function placeRoom(out){
       const t = Math.max(0, Math.min(1, ((q[0]-a[0])*dx + (q[1]-a[1])*dy)/l2)), d = Math.hypot(q[0] - a[0] - dx*t, q[1] - a[1] - dy*t);
       if (!best || d < best.d) best = {d, a, b, t, A}; } }
   const host = out.areas.find(A => pip(q, A.poly)) || null, indoor = !!(host && +host.a.height > 0);
+  if (!host && (!best || best.d > PIN_MAX)){ out.pinFar = best ? best.d : Infinity; return null; }   // ไกลอาคารเกินไป = แตะพลาด → ไม่ใช้
   let e2 = [0, 1], O = [q[0] - AW/2, q[1] - AD/2], snap = false;
   if (best && best.d <= AD + 6){ const len = Math.hypot(best.b[0]-best.a[0], best.b[1]-best.a[1]), u = [(best.b[0]-best.a[0])/len, (best.b[1]-best.a[1])/len], n = [-u[1], u[0]];
     const tm = Math.min(0.5, AW/2/len), t = Math.max(tm, Math.min(1 - tm, best.t)), F = [best.a[0] + u[0]*len*t, best.a[1] + u[1]*len*t];
     const nIn = pip([F[0] + n[0]*0.3, F[1] + n[1]*0.3], best.A.poly), pinIn = pip(q, best.A.poly);
     e2 = (nIn === pinIn) ? [-n[0], -n[1]] : n;            // ชี้จากจุดที่จิ้มเข้าหาผนัง
     const e1 = [e2[1], -e2[0]]; O = [F[0] - e1[0]*AW/2 - e2[0]*AD, F[1] - e1[1]*AW/2 - e2[1]*AD]; snap = true; }
-  const e1 = [e2[1], -e2[0]], W_ = (u, v) => [O[0] + e1[0]*u + e2[0]*v, O[1] + e1[1]*u + e2[1]*v];
-  return {O, e1, e2, ang:Math.atan2(e1[1], e1[0]), AW, AD, snap, indoor, hostId:indoor ? host.a.id : null,
+  let e1 = [e2[1], -e2[0]]; const rot = +S.room.rot || 0;
+  if (rot){ const C = [O[0] + e1[0]*AW/2 + e2[0]*AD/2, O[1] + e1[1]*AW/2 + e2[1]*AD/2], r = rot*Math.PI/180, c = Math.cos(r), s = Math.sin(r);   // หมุนเองรอบจุดกึ่งกลาง (ทวนเข็ม +)
+    const R_ = v => [v[0]*c - v[1]*s, v[0]*s + v[1]*c]; e1 = R_(e1); e2 = R_(e2); O = [C[0] - e1[0]*AW/2 - e2[0]*AD/2, C[1] - e1[1]*AW/2 - e2[1]*AD/2]; }
+  const W_ = (u, v) => [O[0] + e1[0]*u + e2[0]*v, O[1] + e1[1]*u + e2[1]*v];
+  return {O, e1, e2, rot, ang:Math.atan2(e1[1], e1[0]), AW, AD, snap, indoor, hostId:indoor ? host.a.id : null,
     hostName:host?.a.name || '', corners:[W_(0,0), W_(AW,0), W_(AW,AD), W_(0,AD)].map(out.P.ll), front:out.P.ll(W_(AW/2, -1.2))};
 }
+
+/* ผลการผลิตรายเดือน/รายปี: กระจายพลังงานปีแรกตามแดดเฉลี่ยรายเดือนของไทย (GHI kWh/m²/วัน ภาคกลาง, NASA POWER โดยประมาณ)
+   รายปี: แผง N-type ลดลงปีแรก 1% แล้วปีละ 0.4% (ตามการรับประกันผู้ผลิตทั่วไป) */
+const SUN_TH = [4.9, 5.4, 5.6, 5.8, 5.3, 4.9, 4.7, 4.6, 4.5, 4.6, 4.8, 4.7], MDAYS = [31,28,31,30,31,30,31,31,30,31,30,31];
+const MON_TH = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+function prodCalc(kwh){ const w = SUN_TH.map((g, i) => g*MDAYS[i]), sw = w.reduce((s, x) => s + x, 0);
+  const mon = w.map(x => kwh*x/sw), yrs = []; let cum = 0;
+  for (let y = 1; y <= 25; y++){ const f = (1 - 0.01)*Math.pow(1 - 0.004, y - 1), e = kwh*f; cum += e; yrs.push({y, e, cum}); }
+  return {mon, yrs}; }
+function prodHtml(kwh, kwp, print){ if (!kwh) return ''; const {mon, yrs} = prodCalc(kwh), mx = Math.max(...mon);
+  const bars = mon.map((e, i) => `<div class="pm"><i style="height:${(e/mx*100).toFixed(0)}%"></i><b>${fmt(e/1000, 1)}</b><span>${MON_TH[i]}</span></div>`).join('');
+  const pick = yrs.filter(r => [1, 5, 10, 15, 20, 25].includes(r.y));
+  return `<div class="prod${print ? ' rp' : ''}">${print ? '' : '<h3>ผลการผลิตไฟฟ้าโดยประมาณ</h3>'}
+    <div class="pmon">${bars}</div><div class="pnote">MWh/เดือน · ปีแรกรวม ${fmt(kwh)} kWh (${fmt(kwh/Math.max(kwp, 0.001))} kWh/kWp) · เฉลี่ย ${fmt(kwh/12)} kWh/เดือน · ${fmt(kwh/365)} kWh/วัน</div>
+    <table class="ptab"><thead><tr><th>ปีที่</th>${pick.map(r => `<th>${r.y}</th>`).join('')}</tr></thead><tbody>
+    <tr><th>kWh/ปี</th>${pick.map(r => `<td>${fmt(r.e)}</td>`).join('')}</tr>
+    <tr><th>สะสม MWh</th>${pick.map(r => `<td>${fmt(r.cum/1000, 0)}</td>`).join('')}</tr></tbody></table>
+    <div class="pnote">รวม 25 ปี ≈ ${fmt(yrs[24].cum/1000, 0)} MWh · คิดแผงเสื่อมปีแรก 1% แล้วปีละ 0.4% · กระจายรายเดือนตามแดดเฉลี่ยประเทศไทย ใช้ประเมินเบื้องต้น ค่าจริงยืนยันด้วย PVsyst</div></div>`; }
 
 const strTxt = s => s.sLo && s.sLo !== s.s ? `${s.sLo}–${s.s}` : `${s.s}`;
 
@@ -271,6 +309,7 @@ const strTxt = s => s.sLo && s.sLo !== s.s ? `${s.sLo}–${s.s}` : `${s.s}`;
 let R = null;
 function calc(){
   const mod = getMod(), c = S.cfg;
+  for (const a of S.areas) if (a.kind === 'ex' && a.ctr && OBS[a.ot]?.draw === 'pt') a.pts = shapeObs(a);   // กล่อง/ต้นไม้: รูปตามขนาด
   const pv = S.areas.filter(a => a.kind === 'pv' && a.pts.length >= 3), ex = S.areas.filter(a => a.kind === 'ex' && a.pts.length >= 3);
   const all = S.areas.flatMap(a => a.pts);
   const out = {mod, areas:[], mods:[], N:0, sys:null, warn:[]};
@@ -553,7 +592,7 @@ function syncDrawUi(){ document.body.classList.toggle('aim', !!(drawing && drawO
   $('#aim').classList.toggle('on', drawOpt.aim); $('#aim').setAttribute('aria-pressed', drawOpt.aim);
   $('#ortho').classList.toggle('on', drawOpt.ortho); $('#ortho').setAttribute('aria-pressed', drawOpt.ortho); }
 function startDraw(kind){ drawing = {kind, pts:[]}; selId = null; drawAreas(); map.doubleClickZoom.disable(); document.body.classList.add('drawing'); syncDrawUi(); renderDraw(); }
-function endDraw(){ drawing = null; gDraw.clearLayers(); gPrev.clearLayers(); map.doubleClickZoom.enable(); document.body.classList.remove('drawing', 'aim'); $('#hint').classList.add('hide'); }
+function endDraw(){ drawing = null; gDraw.clearLayers(); gPrev.clearLayers(); map.doubleClickZoom.enable(); document.body.classList.remove('drawing', 'aim', 'ridging'); $('#hint').classList.add('hide'); }
 // จัดมุมฉาก: c ใหม่เทียบกับด้าน a→b ก่อนหน้า
 function snapPt(pts, c){
   if (!drawOpt.ortho || pts.length < 2) return c;
@@ -565,64 +604,97 @@ function snapPt(pts, c){
   if (ang > 90 - T) return P.ll([b[0] + n[0]*pe, b[1] + n[1]*pe]);
   return c;
 }
-function addPt(ll){ if (!drawing) return; drawing.pts.push(snapPt(drawing.pts, ll)); renderDraw(); }
+function addPt(ll){ if (!drawing) return;
+  if (drawing.kind === 'ex' && OBS[drawing.ot]?.draw === 'pt'){ const a = newArea('ex', [ll], drawing.ot); a.ctr = ll; a.pts = shapeObs(a);   // กล่อง/ต้นไม้: แตะจุดเดียว
+    S.areas.push(a); selId = a.id; endDraw(); compute(); renderForms(); toast(`วาง${a.name}แล้ว — ลากไอคอนตรงกลางเพื่อย้าย · แก้ขนาด/ความสูงในแท็บ 2`); return; }
+  drawing.pts.push(snapPt(drawing.pts, ll)); renderDraw(); if (drawing.kind === 'ridge' && drawing.pts.length >= 2) finishDraw(); }
+// เพิ่มอาคาร = ขั้น 1 ขีดสันหลังคา (2 จุด, ข้ามได้ถ้าดาดฟ้า/ไม่มีสัน) → ขั้น 2 แตะมุมหลังคา
+let pendRidge = null, ridgeFor = null;
+const RIDGE_C = '#b45309';
+function startBuilding(){ pendRidge = null; ridgeFor = null; startDraw('ridge'); }
 function edgeTxt(p, c){ const P = projOf([p, c]), a = P.xy(p), b = P.xy(c); return fmt(Math.hypot(b[0]-a[0], b[1]-a[1]), 2); }
 function renderPrev(){
   gPrev.clearLayers(); if (!drawing || !drawOpt.aim) return;
-  const p = drawing.pts, c0 = map.getCenter(), c = snapPt(p, [c0.lat, c0.lng]), col = drawing.kind === 'ex' ? EQ.ex.c : EQ.area.c;
+  const rd = drawing.kind === 'ridge', p = drawing.pts, c0 = map.getCenter(), c = snapPt(p, [c0.lat, c0.lng]), col = rd ? RIDGE_C : drawing.kind === 'ex' ? EQ.ex.c : EQ.area.c;
   if (p.length){ L.polyline([p.at(-1), c], {color:col, weight:2, dashArray:'2 5', interactive:false}).addTo(gPrev);
-    if (p.length >= 2) L.polyline([c, p[0]], {color:col, weight:1, dashArray:'2 6', opacity:0.6, interactive:false}).addTo(gPrev);
-    $('#hint').textContent = `ด้านถัดไป ${edgeTxt(p.at(-1), c)} ม.${drawOpt.ortho && (c[0] !== c0.lat || c[1] !== c0.lng) ? ' · จัดมุมฉาก' : ''} · เลื่อนแผนที่ให้กากบาทตรงมุม แล้วกด "+ วางจุด"`; }
-  else $('#hint').textContent = 'เลื่อนแผนที่ให้กากบาทตรงมุมแรก แล้วกด "+ วางจุด"';
+    if (p.length >= 2 && !rd) L.polyline([c, p[0]], {color:col, weight:1, dashArray:'2 6', opacity:0.6, interactive:false}).addTo(gPrev);
+    $('#hint').textContent = rd ? `สันยาว ${edgeTxt(p.at(-1), c)} ม. · เลื่อนให้กากบาทตรงปลายสันอีกด้าน แล้วกด "+ วางจุด"`
+      : `ด้านถัดไป ${edgeTxt(p.at(-1), c)} ม.${drawOpt.ortho && (c[0] !== c0.lat || c[1] !== c0.lng) ? ' · จัดมุมฉาก' : ''} · เลื่อนแผนที่ให้กากบาทตรงมุม แล้วกด "+ วางจุด"`; }
+  else $('#hint').textContent = rd ? 'ขั้น 1/2 สันหลังคา: เลื่อนให้กากบาทตรงปลายสันด้านหนึ่ง แล้วกด "+ วางจุด" (ดาดฟ้า/ไม่มีสัน กด "ข้าม")' : 'เลื่อนแผนที่ให้กากบาทตรงมุมแรก แล้วกด "+ วางจุด"';
 }
 function renderDraw(){
   gDraw.clearLayers(); if (!drawing) return;
-  const col = drawing.kind === 'ex' ? EQ.ex.c : EQ.area.c, p = drawing.pts;
-  let line = null; if (p.length > 1) line = L.polyline(p, {color:col, weight:3, dashArray:'6 4', interactive:false}).addTo(gDraw);
+  const rd = drawing.kind === 'ridge', col = rd ? RIDGE_C : drawing.kind === 'ex' ? EQ.ex.c : EQ.area.c, p = drawing.pts;
+  document.body.classList.toggle('ridging', rd);
+  if (pendRidge && drawing.kind === 'pv') L.polyline(pendRidge, {color:RIDGE_C, weight:4, dashArray:'10 6', interactive:false}).addTo(gDraw);   // สันที่ขีดไว้ในขั้น 1
+  let line = null; if (p.length > 1) line = L.polyline(p, {color:col, weight:rd ? 4 : 3, dashArray:'6 4', interactive:false}).addTo(gDraw);
   p.forEach((q, i) => {
     const mk = L.marker(q, {draggable:true, icon:L.divIcon({className:'vtx dv' + (i ? '' : ' first'), iconSize:[22,22]}), title:i ? 'ลากเพื่อแก้ตำแหน่ง' : 'จุดแรก — แตะเพื่อปิดรูป'}).addTo(gDraw);
     mk.on('drag', e => { const ll = e.target.getLatLng(); p[i] = [ll.lat, ll.lng]; line && line.setLatLngs(p); renderPrev(); });
     mk.on('dragend', renderDraw);
     mk.on('click', ev => { L.DomEvent.stopPropagation(ev); if (i === 0 && p.length >= 3) finishDraw(); });
   });
-  let msg = drawing.kind === 'ex' ? 'แตะมุมสิ่งกีดขวาง (ช่องแสง ถังน้ำ ห้องเครื่อง)' : 'แตะมุมพื้นที่ติดตั้งทีละจุด';
-  if (p.length >= 2) msg = `ด้านล่าสุด ${edgeTxt(p.at(-2), p.at(-1))} ม.`;
+  let msg = rd ? (p.length ? 'แตะปลายสันหลังคาอีกด้าน' : 'ขั้น 1/2 สันหลังคา: แตะปลายสันด้านหนึ่ง (ดาดฟ้า/ไม่มีสัน กด "ข้าม")')
+    : drawing.kind === 'ex' ? `แตะมุม${OBS[drawing.ot]?.short || 'สิ่งกีดขวาง'}ทีละจุด` : (pendRidge ? 'ขั้น 2/2 ' : '') + 'แตะมุมหลังคา/พื้นที่ติดตั้งทีละจุด';
+  if (p.length >= 2 && !rd) msg = `ด้านล่าสุด ${edgeTxt(p.at(-2), p.at(-1))} ม.`;
   if (p.length >= 3) msg += ` · พื้นที่ ${fmt(areaM2(p))} ตร.ม. · ลากจุดเพื่อแก้ · แตะจุดแรกหรือ "เสร็จ"`;
   $('#hint').textContent = msg; $('#hint').classList.remove('hide');
   if (drawOpt.aim) renderPrev();
 }
 map.on('move', () => { if (drawing && drawOpt.aim) renderPrev(); });
 function finishDraw(){
+  if (drawing?.kind === 'ridge'){
+    if (drawing.pts.length < 2){ toast('แตะ 2 จุดตามแนวสันหลังคา หรือกด "ข้าม"'); return; }
+    const ln = drawing.pts.slice(0, 2); endDraw();
+    if (ridgeFor){ const a = S.areas.find(x => x.id === ridgeFor); ridgeFor = null;
+      if (a){ a.ridgeLn = ln; a.ridge = 'line'; selId = a.id; compute(); renderForms(); toast(`ปรับสันหลังคา ${a.name} แล้ว — จัดแผงขนานสันใหม่`); } return; }
+    pendRidge = ln; startDraw('pv'); toast('ขั้น 2/2: แตะมุมหลังคาทีละจุด'); return; }
   if (!drawing || drawing.pts.length < 3){ toast('ต้องมีอย่างน้อย 3 จุด'); return; }
-  const a = newArea(drawing.kind, drawing.pts); S.areas.push(a); selId = a.id; endDraw(); compute(); renderForms();
+  const a = newArea(drawing.kind, drawing.pts, drawing.ot);
+  if (a.kind === 'pv' && pendRidge){ a.ridgeLn = pendRidge; a.ridge = 'line'; } pendRidge = null;
+  S.areas.push(a); selId = a.id; endDraw(); compute(); renderForms();
   if (a.kind === 'pv' && !S.cat) setTimeout(askCat, 400);
   toast(a.kind === 'pv' ? 'เพิ่มพื้นที่แล้ว — ลากจุดขาวเพื่อปรับ, ตั้งค่าในแท็บ 2' : 'เพิ่มสิ่งกีดขวางแล้ว');
 }
-function newArea(kind, pts){
+function newArea(kind, pts, ot){
   const n = S.areas.filter(a => a.kind === kind).length + 1;
-  if (kind === 'ex') return {id:uid(), kind, name:'สิ่งกีดขวาง '+n, pts, clr:0.3};
+  if (kind === 'ex'){ const T = OBS[ot] || OBS.box, k = S.areas.filter(a => a.kind === 'ex' && a.ot === ot).length + 1;
+    return {id:uid(), kind, ot:ot || 'box', name:T.short + ' ' + k, pts, h:T.h, clr:isRes() && T.clrRes ? T.clrRes : T.clr, ...(T.draw === 'pt' ? {w:T.w, ...(T.l ? {l:T.l} : {})} : {})}; }
+  const used = new Set(S.areas.map(a => a.name)); let k = n; while (used.has('อาคาร ' + k)) k++;
   const mt = S.areas.find(a => a.kind === 'pv')?.mount || 'metal', M = MOUNT[mt];
-  return {id:uid(), kind, name:'พื้นที่ '+n, pts, mount:mt, tilt:M.tilt, orient:M.orient, rows:M.rows, setback:M.setback, face:'auto', faceDeg:180, height:M.height, walk:M.walk, sun:M.sun};
+  return {id:uid(), kind, name:'อาคาร '+k, pts, mount:mt, tilt:M.tilt, orient:M.orient, rows:M.rows, setback:M.setback, face:'auto', faceDeg:180, height:M.height, walk:M.walk, sun:M.sun};
 }
 map.on('click', e => { if (picking){ setPin([e.latlng.lat, e.latlng.lng]); return; } if (!drawing || drawOpt.aim) return; addPt([e.latlng.lat, e.latlng.lng]); });
 // จุดติดตั้งอินเวอร์เตอร์: กดปุ่ม 📍 แล้วแตะแผนที่ (ลากหมุดเพื่อปรับได้) — กรอบสีม่วง = ขนาดพื้นที่ติดตั้งจากแท็บ 4 หมุนตามขอบอาคาร
-let picking = false;
+let picking = false, pinMk = null;
 const gPin = L.layerGroup().addTo(map);
 function pickPin(){ if (drawing) endDraw(); picking = true; document.body.classList.add('picking');
+  const pv = S.areas.filter(a => a.kind === 'pv' && a.pts.length >= 3);   // ซูมเข้าหาอาคารก่อน จะได้แตะแม่น
+  if (pv.length && map.getZoom() < 18) map.fitBounds(L.polygon(pv.flatMap(a => a.pts)).getBounds(), {padding:[60,60], maxZoom:20, animate:false});
   $('#hint').textContent = 'แตะแผนที่ตรงจุดวางอินเวอร์เตอร์ — นอกอาคาร = ติดผนังด้านนอก · ในอาคาร = ติดผนังด้านใน (ระบบหมุนให้ขนานขอบอาคารที่ใกล้ที่สุด)'; $('#hint').classList.remove('hide'); }
-function setPin(ll){ picking = false; document.body.classList.remove('picking'); $('#hint').classList.add('hide');
-  S.room = {...(S.room || {}), pin:ll}; compute(); const p = R.place;
+function setPin(ll){
+  const old = S.room?.pin; S.room = {...(S.room || {}), pin:ll}; compute();
+  if (R.pinFar != null){ const fd = R.pinFar; if (old) S.room.pin = old; else delete S.room.pin; compute();   // แตะไกลเกิน → ไม่รับ ยังอยู่ในโหมดเลือกจุด
+    toast(R.areas?.length ? `จุดนี้ห่างอาคาร ${isFinite(fd) ? fmt(fd, 0) + ' ม.' : 'มาก'} — แตะในอาคาร หรือข้างอาคาร (ไม่เกิน ${PIN_MAX} ม.)` : 'ขีดพื้นที่ติดตั้งก่อน แล้วค่อยวางจุด INV'); return; }
+  picking = false; document.body.classList.remove('picking'); $('#hint').classList.add('hide');
+  const p = R.place;
   if (p){ const t = p.indoor ? 'in' : 'out'; if (S.room.type !== t){ S.room.type = t; compute(); renderForms(); }
     toast(p.indoor ? `จุด INV ในอาคาร (${p.hostName}) — ติดผนังด้านใน · ดูภาพ 3D → "ห้อง INV"` : `จุด INV นอกอาคาร${p.snap ? ' — ชิดผนังที่ใกล้ที่สุด' : ''} · ดูภาพ 3D → "ห้อง INV"`); }
   else toast('วางจุดแล้ว — ต้องมีพื้นที่ติดตั้งและระบบอินเวอร์เตอร์ก่อนจึงจะแสดงกรอบ'); }
 function drawPin(){ gPin.clearLayers(); const pin = S.room?.pin; $('#pinBtn').textContent = pin ? '📍 ย้ายจุด INV' : '📍 จุดติดตั้ง INV'; if (!pin) return;
   const p = R?.place;
-  if (p){ L.polygon(p.corners, {color:EQ.inv.c, weight:2, fillOpacity:0.25, interactive:false}).addTo(gPin);
-    L.polyline([p.corners[0], p.corners[1]], {color:'#fff', weight:2, dashArray:'3 3', interactive:false}).addTo(gPin); }   // เส้นขาว = ด้านหน้า (ทางเข้า/ที่ยืนใช้งาน)
-  const mk = L.marker(pin, {draggable:true, title:'จุดติดตั้งอินเวอร์เตอร์ — ลากเพื่อย้าย', icon:L.divIcon({className:'pinv', html:'<span>INV</span><i></i>', iconSize:[38,30], iconAnchor:[19,30]})}).addTo(gPin);
+  const pop = () => { const d = document.createElement('div'), rot = +S.room.rot || 0;
+    d.innerHTML = `<b>จุดติดตั้งอินเวอร์เตอร์</b><br>${p ? (p.indoor ? 'ในอาคาร · ' + esc(p.hostName) : 'นอกอาคาร') + ` · ${fmt(p.AW,1)}×${fmt(p.AD,1)} ม.${rot ? ` · หมุนเอง ${rot}°` : p.snap ? ' · ชิดผนังอัตโนมัติ' : ''}` : R?.pinFar != null ? `<span style="color:#b91c1c">ห่างอาคารเกิน ${PIN_MAX} ม. — ไม่ได้ใช้ ย้ายมาใกล้อาคาร หรือลบ</span>` : ''}
+      <div class="pinbar">${p ? `<button data-r="90" title="หมุนทวนเข็ม 90°">⟲90°</button><button data-r="15">⟲15°</button><button data-r="-15">⟳15°</button><button data-r="-90" title="หมุนตามเข็ม 90°">⟳90°</button><button data-r="0" title="กลับไปขนานผนังที่ใกล้ที่สุด">ชิดผนัง</button>` : ''}
+      <button data-mv>✥ ย้าย (แตะจุดใหม่)</button><button data-del class="b-ex">ลบ</button></div>`;
+    d.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { const v = +b.dataset.r; S.room.rot = v ? ((rot + v + 540) % 360) - 180 : 0; compute(); setTimeout(() => pinMk?.openPopup(), 0); });
+    d.querySelector('[data-mv]').onclick = () => { map.closePopup(); pickPin(); $('#hint').textContent = 'แตะแผนที่ตรงจุดใหม่ของอินเวอร์เตอร์ (หรือกดค้างที่หมุด INV แล้วลาก)'; };
+    d.querySelector('[data-del]').onclick = () => { delete S.room.pin; delete S.room.rot; map.closePopup(); compute(); toast('ลบจุด INV แล้ว — 3D กลับไปวางข้างอาคาร'); }; return d; };
+  if (p){ L.polygon(p.corners, {color:EQ.inv.c, weight:2, fillOpacity:0.25}).addTo(gPin).bindPopup(pop);
+    L.polyline([p.corners[0], p.corners[1]], {color:'#fff', weight:3, dashArray:'3 3', interactive:false}).addTo(gPin); }   // เส้นขาว = ด้านหน้า (ทางเข้า/ที่ยืนใช้งาน)
+  const mk = pinMk = L.marker(pin, {draggable:true, autoPan:true, title:'จุดติดตั้งอินเวอร์เตอร์ — แตะเพื่อหมุน/ย้าย · ลากเพื่อย้าย', icon:L.divIcon({className:'pinv' + (R?.pinFar != null ? ' far' : ''), html:'<span>INV</span><i></i>', iconSize:[44,34], iconAnchor:[22,34]})}).addTo(gPin);
   mk.on('dragend', e => { const q = e.target.getLatLng(); setPin([q.lat, q.lng]); });
-  mk.bindPopup(() => { const d = document.createElement('div'); d.innerHTML = `<b>จุดติดตั้งอินเวอร์เตอร์</b><br>${p ? (p.indoor ? 'ในอาคาร · ' + esc(p.hostName) : 'นอกอาคาร') + ` · ${fmt(p.AW,1)}×${fmt(p.AD,1)} ม.` : ''}<br><button class="b-ex" style="margin-top:6px">ลบจุดนี้</button>`;
-    d.querySelector('button').onclick = () => { delete S.room.pin; map.closePopup(); compute(); toast('ลบจุด INV แล้ว — 3D กลับไปวางข้างอาคาร'); }; return d; }); }
+  mk.bindPopup(pop); }
 $('#pinBtn').onclick = () => picking ? (picking = false, document.body.classList.remove('picking'), $('#hint').classList.add('hide')) : pickPin();
 // ย้อนกลับการแก้ไขจุดของพื้นที่ (ลาก / เพิ่ม / ลบจุด)
 const hist = [];
@@ -638,10 +710,23 @@ function drawAreas(){
     const pg = L.polygon(a.pts, {color:pv ? EQ.area.c : EQ.ex.c, weight:sel ? 3.5 : 2, fillOpacity:pv ? 0.06 : 0.3, dashArray:pv ? null : '5 4'}).addTo(gAreas);
     pg.on('click', ev => { if (drawing || picking) return; L.DomEvent.stopPropagation(ev); selId = a.id; drawAreas(); renderForms(); });
     polys[a.id] = pg;
+    if (pv && a.ridgeLn && a.ridge === 'line' && a.mount !== 'ground') L.polyline(a.ridgeLn, {color:RIDGE_C, weight:sel ? 4 : 3, dashArray:'10 6', interactive:false}).addTo(gAreas);
     if (sel) editHandles(a, pg);
   }
+  renderChips();
 }
+// ปุ่มอาคาร: [อาคาร 1] [อาคาร 2] … แตะ = เลือก + ซูมไปอาคารนั้น · "+ อาคาร" = ขีดสัน → มุมหลังคา
+function renderChips(){ const el = $('#bldChips'); if (!el) return; const pv = S.areas.filter(a => a.kind === 'pv');
+  el.innerHTML = pv.map(a => `<button class="bchip${a.id === selId ? ' on' : ''}" data-bld="${esc(a.id)}">${esc(a.name)}<small>${fmt(areaM2(a.pts), 0)} ม²</small></button>`).join('');
+  $('#drawPv').textContent = pv.length ? '+ อาคาร' : '+ อาคาร 1'; }
+document.addEventListener('click', e => { const b = e.target.closest('[data-bld]'); if (!b || drawing) return;
+  const a = S.areas.find(x => x.id === b.dataset.bld); if (!a) return; selId = a.id; drawAreas(); renderForms();
+  map.fitBounds(L.polygon(a.pts).getBounds(), {padding:[40,40], maxZoom:20}); });
 function editHandles(a, pg){
+  if (a.kind === 'ex' && a.ctr && OBS[a.ot]?.draw === 'pt'){   // กล่อง/ต้นไม้: ลากจุดกลางย้ายทั้งก้อน · ขนาดแก้ในแท็บ 2
+    const mk = L.marker(a.ctr, {draggable:true, icon:L.divIcon({className:'vtx ctr', html:OBS[a.ot].icon, iconSize:[28,28]}), title:'ลากเพื่อย้าย'}).addTo(gEdit);
+    mk.on('drag', e => { const ll = e.target.getLatLng(); a.ctr = [ll.lat, ll.lng]; a.pts = shapeObs(a); pg.setLatLngs(a.pts); });
+    mk.on('dragend', () => compute()); return; }
   const P = projOf(a.pts);
   a.pts.forEach((p, i) => {
     const q = a.pts[(i+1) % a.pts.length], A = P.xy(p), B = P.xy(q);
@@ -685,7 +770,16 @@ $('#search').addEventListener('submit', async e => {
   } catch(err){ box.innerHTML = '<div class="note">ค้นหาไม่สำเร็จ (ต้องต่ออินเทอร์เน็ต)</div>'; }
 });
 $('#gps').onclick = () => navigator.geolocation ? navigator.geolocation.getCurrentPosition(p => map.setView([p.coords.latitude, p.coords.longitude], 19), () => toast('อ่านตำแหน่งไม่ได้'), {enableHighAccuracy:true}) : toast('อุปกรณ์ไม่รองรับ');
-$('#drawPv').onclick = () => startDraw('pv'); $('#drawEx').onclick = () => startDraw('ex');
+$('#drawPv').onclick = startBuilding;
+$('#skipRidge').onclick = () => { if (drawing?.kind !== 'ridge') return; const rf = ridgeFor; endDraw(); ridgeFor = null; pendRidge = null;
+  if (!rf){ startDraw('pv'); toast('ไม่มีสัน (ดาดฟ้า) — แตะมุมพื้นที่ทีละจุด'); } };
+// + สิ่งกีดขวาง → เลือกชนิดก่อน: สกายไลท์/แจ็คหลังคา = ขีดมุม · กล่อง/ต้นไม้ = แตะจุดเดียว
+$('#drawEx').onclick = () => {
+  openDlg(`<h3 style="margin-top:0">สิ่งกีดขวางชนิดไหน?</h3><div class="rfx">${Object.entries(OBS).map(([k, T]) =>
+    `<button data-ot="${k}">${T.icon} ${esc(T.name)}<small>${T.draw === 'pt' ? 'แตะจุดเดียวบนแผนที่' : 'แตะมุมทีละจุด'} · สูง ${T.h} ม. · ห่างแผง ${isRes() && T.clrRes ? T.clrRes : T.clr} ม.</small></button>`).join('')}</div>
+    <p><button onclick="this.closest('dialog').close()">ยกเลิก</button></p>`);
+  document.querySelectorAll('[data-ot]').forEach(b => b.onclick = () => { $('#dlg').close(); startDraw('ex'); drawing.ot = b.dataset.ot; renderDraw();
+    if (OBS[b.dataset.ot].draw === 'pt') $('#hint').textContent = `แตะตรงกลาง${OBS[b.dataset.ot].short}บนแผนที่ (หรือเลื่อนกากบาทแล้วกด "+ วางจุด")`; }); };
 $('#undo').onclick = () => { if (drawing){ drawing.pts.pop(); renderDraw(); } };
 $('#addPt').onclick = () => { const c = map.getCenter(); addPt([c.lat, c.lng]); };
 $('#aim').onclick = () => { drawOpt.aim = !drawOpt.aim; saveDrawOpt(); syncDrawUi(); gPrev.clearLayers(); renderDraw(); };
@@ -702,7 +796,14 @@ function renderForms(){
   $('#areas').innerHTML = S.areas.length ? S.areas.map(a => {
     const lay = L(a.id), cls = `card area ${a.kind === 'ex' ? 'ex' : ''} ${a.id === selId ? 'sel' : ''}`;
     const head = `<div class="top"><input data-p="area.${a.id}.name" value="${esc(a.name)}" aria-label="ชื่อพื้นที่"><button data-act="zoom" data-id="${a.id}">ดู</button><button class="b-del" data-act="del" data-id="${a.id}">ลบ</button></div>`;
-    if (a.kind === 'ex') return `<div class="${cls}">${head}<div class="grid">${num(`area.${a.id}.clr`, a.clr ?? 0.3, 'ระยะห่างจากสิ่งกีดขวาง (ม.)', '0.1')}<div class="res">${fmt(areaM2(a.pts),1)} ตร.ม.</div></div></div>`;
+    if (a.kind === 'ex'){ const T = OBS[a.ot], pt = T?.draw === 'pt' && a.ctr;
+      return `<div class="${cls}">${head}<div class="grid">
+        ${sel(`area.${a.id}.ot`, a.ot || 'box', 'ชนิด', Object.entries(OBS).map(([k, t]) => [k, t.icon + ' ' + t.name]))}
+        ${a.ot === 'sky' ? '' : num(`area.${a.id}.h`, a.h ?? T?.h ?? 0.8, a.ot === 'tree' ? 'ความสูงต้นไม้ (ม.)' : 'ความสูงจากหลังคา (ม.)', '0.1', 'min="0"')}
+        ${pt ? num(`area.${a.id}.w`, a.w, a.ot === 'tree' ? 'ความกว้างทรงพุ่ม (ม.)' : 'กว้าง (ม.)', '0.1', 'min="0.2"') : ''}
+        ${pt && a.ot === 'box' ? num(`area.${a.id}.l`, a.l ?? 1, 'ยาว (ม.)', '0.1', 'min="0.2"') : ''}
+        ${num(`area.${a.id}.clr`, a.clr ?? 0.3, a.ot === 'tree' ? `ระยะร่นแผงจากทรงพุ่ม (ม.) — แนะนำ ${isRes() ? 1 : 2} ม.` : 'ระยะห่างแผงจากสิ่งกีดขวาง (ม.)', '0.1')}
+        <div class="res">${fmt(areaM2(a.pts),1)} ตร.ม.</div></div></div>`; }
     const g = a.mount === 'ground', flat = a.mount !== 'metal', grp = !g && ao(a, 'group') === 'string', rg = g ? 'none' : ao(a, 'ridge');
     const yn = (k, lab) => sel(`area.${a.id}.${k}`, ao(a, k), lab, [['1','มี'],['0','ไม่มี']]);
     return `<div class="${cls}">${head}<div class="grid">
@@ -713,7 +814,8 @@ function renderForms(){
       ${grp ? num(`area.${a.id}.sgap`, ao(a, 'sgap'), 'ระยะห่างระหว่างกลุ่มสตริง (ม.)', '0.1', 'min="0"') : ''}
       ${g ? num(`area.${a.id}.rows`, a.rows, 'แผงซ้อนต่อโต๊ะ', '1', 'min="1" max="4"') : grp ? '' : num(`area.${a.id}.walk`, a.walk, 'ทางเดินทุก ๆ (แถว, 0=ไม่มี)', '1', 'min="0"')}
       ${num(`area.${a.id}.setback`, a.setback, 'ระยะร่นจากขอบ (ม.)', '0.1')}
-      ${g ? '' : sel(`area.${a.id}.ridge`, rg, 'สันหลังคา', [['center','กลางหลังคา (จั่ว)'],['top','ขอบด้านเหนือ (เพิงหมาแหงน)'],['none','ไม่มี / ดาดฟ้า']])}
+      ${g ? '' : sel(`area.${a.id}.ridge`, rg, 'สันหลังคา', [...(a.ridgeLn ? [['line','ตามเส้นที่ขีด (แนะนำ)']] : []), ['center','กลางหลังคา (จั่ว)'],['top','ขอบด้านเหนือ (เพิงหมาแหงน)'],['none','ไม่มี / ดาดฟ้า']])}
+      ${g ? '' : `<div class="full"><button data-act="ridge" data-id="${a.id}">✏️ ${a.ridgeLn ? 'ขีดสันหลังคาใหม่' : 'ขีดสันหลังคา'}</button></div>`}
       ${rg !== 'none' ? num(`area.${a.id}.ridgeSb`, ao(a, 'ridgeSb'), 'ระยะห่างจากสันหลังคา (ม.)', '0.1', 'min="0"') : ''}
       ${rg !== 'none' ? yn('wk', 'ทางเดินตามสัน (XS-32 กว้าง 0.4 ม.)') + yn('life', 'สายไลฟ์ไลน์ตามสัน') +yn('tray', 'รางสายไฟตามสัน (HDG 100×100)') + yn('pipe', 'ท่อน้ำล้างแผง PPR 3/4"') : ''}
       ${g ? '' : yn('guard', 'ราวกันตกรอบขอบ (เสาทุก 3 ม.)')}
@@ -759,7 +861,7 @@ function renderResults(){
       <dt>พลังงาน/ปี</dt><dd>≈ ${fmt(r.kwh)} kWh (${fmt(r.kwh/12)} kWh/เดือน)</dd>
       <dt>พื้นที่ขีด</dt><dd>${fmtArea(tot)}</dd>
       <dt>พื้นที่แผง</dt><dd>${fmt(usedM2)} ตร.ม. (${fmt(tot ? usedM2/tot*100 : 0)}%)</dd>
-    </dl>${r.warn.map(w => `<div class="warn">${esc(w)}</div>`).join('')}`;
+    </dl>${r.warn.map(w => `<div class="warn">${esc(w)}</div>`).join('')}${prodHtml(r.kwh, r.kwp)}`;
   for (const L of r.areas || []){ const el = document.getElementById('res-' + L.a.id); if (!el) continue;
     const on = L.mods.filter(m => m.on).length;
     const nb = L.blockMode ? new Set(L.mods.filter(m => m.on).map(m => m.blk)).size : 0, fl = L.feat.len;
@@ -779,7 +881,12 @@ document.addEventListener('change', e => {
   else if (root === 'area'){ const a = S.areas.find(x => x.id === k1); if (!a) return; a[k2] = v;
     if (k2 === 'mount'){ const M = MOUNT[v]; Object.assign(a, {tilt:M.tilt, orient:M.orient, rows:M.rows, setback:M.setback, height:M.height, walk:M.walk, sun:M.sun});
       ['group','sgap','ridge','ridgeSb','wk','life','pipe','tray','guard'].forEach(k => delete a[k]); }
-    structural = ['mount','face','group','ridge','orient'].includes(k2); }
+    if (k2 === 'ot' && OBS[v]){ const T = OBS[v], old = Object.values(OBS).find(o => a.name?.startsWith(o.short + ' '));
+      if (old) a.name = a.name.replace(old.short, T.short); Object.assign(a, {h:T.h, clr:isRes() && T.clrRes ? T.clrRes : T.clr});
+      if (T.draw === 'pt' && !a.ctr){ const P = projOf(a.pts), xy = a.pts.map(P.xy); a.ctr = P.ll([xy.reduce((s, p) => s + p[0], 0)/xy.length, xy.reduce((s, p) => s + p[1], 0)/xy.length]); }
+      if (T.draw === 'pt'){ a.w = T.w; if (T.l) a.l = T.l; else delete a.l; }
+      if (T.draw === 'poly') delete a.ctr; }
+    structural = ['mount','face','group','ridge','orient','ot'].includes(k2); }
   else if (root === 'proj'){ S[k1] = v; structural = true; }
   else if (root === 'room'){ S.room = {...(S.room || {}), [k1]:el.type === 'number' ? Math.max(0, v) : v}; }
   compute(); if (structural) renderForms(); else renderResults();
@@ -788,6 +895,8 @@ document.addEventListener('change', e => {
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return; const id = b.dataset.id, a = S.areas.find(x => x.id === id);
   if (b.dataset.act === 'del' && a){ S.areas = S.areas.filter(x => x.id !== id); if (selId === id) selId = null; compute(); renderForms(); toast('ลบ ' + a.name + ' แล้ว'); }
+  if (b.dataset.act === 'ridge' && a){ selId = id; setTab('map'); setTimeout(() => map.fitBounds(L.polygon(a.pts).getBounds(), {padding:[40,40], maxZoom:20}), 60);
+    ridgeFor = id; pendRidge = null; startDraw('ridge'); }
   if (b.dataset.act === 'zoom' && a){ selId = id; setTab('map'); setTimeout(() => map.fitBounds(L.polygon(a.pts).getBounds(), {padding:[40,40], maxZoom:20}), 60); drawAreas(); renderForms(); }
 });
 
@@ -1078,6 +1187,7 @@ $('#report').onclick = async () => {
     <tr><th>พลังงานโดยประมาณ</th><td>${fmt(r.kwh)} kWh/ปี (${fmt(S.cfg.yield)} kWh/kWp/ปี ปรับตามทิศ)</td></tr>
     ${r.areas.map(L => `<tr><th>${esc(L.a.name)}</th><td>${esc(MOUNT[L.a.mount].name)} · ${fmtArea(L.m2)} · ${L.mods.filter(m => m.on).length} แผง · เอียง ${L.a.tilt}° หันทิศ${dirName(L.face)} (${fmt(L.face)}°)</td></tr>`).join('')}
     </tbody></table>${r.warn.map(w => `<p class="rp-warn">⚠ ${esc(w)}</p>`).join('')}
+    <h2>ผลการผลิตไฟฟ้าโดยประมาณ</h2>${prodHtml(r.kwh, r.kwp, true)}
     ${img2 ? `<h2>ผังวางแผงบนภาพดาวเทียม</h2><img src="${img2}" alt="ผังวางแผง">` : ''}
     ${img3 ? `<h2 class="pg">ภาพจำลอง 3 มิติ</h2><img src="${img3}" alt="ภาพ 3 มิติ"><div class="rp-legend">${legendHtml(legendKeys(RMr ? roomKeys(RMr).filter(k => k !== 'clr') : ['inv','mdb']))}</div>` : ''}
     ${roomHtml}
@@ -1134,10 +1244,10 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.5';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.6';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
-$('#btnRefresh').onclick = async () => {
+const reloadApp = async () => {
   const btn = $('#btnRefresh'); btn.classList.add('spin');
   clearTimeout(saveT); const all = loadAll(); S.updated = Date.now(); all[S.id] = S; saveAll(all);   // บันทึกโครงการทันที
   try { localStorage.setItem(LS+'-last', S.id); } catch(e) {}
@@ -1156,4 +1266,16 @@ $('#btnRefresh').onclick = async () => {
   else if (latest) toast(`เป็นเวอร์ชันล่าสุดแล้ว (v${latest}) — โหลดหน้าใหม่…`);
   go(latest ? 1400 : 700);
 };
+const isDraft = () => !S.name || S.name === 'โครงการใหม่';
+$('#btnRefresh').onclick = () => refreshDlg();
+function refreshDlg(){
+  const d = isDraft(), n = S.areas.filter(a => a.kind === 'pv').length;
+  const sub = d ? `ล้างอาคาร ${n} หลัง สิ่งกีดขวาง และจุด INV ของงานร่างนี้` : `โครงการ "${esc(S.name)}" ตั้งชื่อแล้ว เก็บไว้ไม่ล้าง — เปิดงานร่างใหม่ว่าง ๆ ให้แทน`;
+  openDlg(`<h3 style="margin-top:0">โหลดใหม่</h3><div class="rfx"><button id="rfClear" class="b-ex">🧹 ล้างแล้วเริ่มขีดใหม่<small>${sub}</small></button><button id="rfKeep">↻ โหลดแอปใหม่ (เก็บงานไว้)<small>ใช้เมื่อแอปค้าง เน็ตหลุด หรืออยากได้เวอร์ชันล่าสุด — ข้อมูลไม่หาย</small></button></div><p class="note">มั่นใจพื้นที่แล้ว → กด "โครงการ" ตั้งชื่อ เพื่อเก็บเป็นงานจริง</p><p><button onclick="this.closest('dialog').close()">ปิด</button></p>`);
+  $('#rfKeep').onclick = () => { $('#dlg').close(); reloadApp(); };
+  $('#rfClear').onclick = () => { $('#dlg').close(); clearDraft(); reloadApp(); };
+}
+function clearDraft(){ hist.length = 0; selId = null;
+  if (isDraft()){ S.areas = []; S.room = {type:'out', W:0, D:0}; delete S.cat; }
+  else { const c = map.getCenter(); S = newProject(); S.center = [c.lat, c.lng]; S.zoom = map.getZoom(); } }
 }
