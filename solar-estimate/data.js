@@ -43,6 +43,13 @@ window.INV_CLR = {
   Solis: {side:0.5, top:0.5, bottom:0.5, front:1.0, b2b:0.5, src:'Solis S5-GC (25-50)K Manual: ≥500 mm รอบเครื่อง (ตรวจคู่มือรุ่นที่ใช้)'},
   '':    {side:0.5, top:0.5, bottom:0.6, front:1.0, b2b:0.5, src:'ค่าทั่วไป — ตรวจกับ Installation manual'}
 };
+// ระยะเฉพาะรุ่น (ใช้แทนค่าตามยี่ห้อ) — Huawei SUN2000-(2KTL-6KTL)-L1 User Manual (อัปเดต 16 พ.ย. 2026) Figure 4-2/4-3:
+// ซ้าย/ขวา ≥350 มม. (รวมระหว่างเครื่องและวัตถุข้างเคียง เช่น ตู้โซลาร์), บน ≥300, ล่าง ≥400 มม.; ด้านหน้าคู่มือไม่ระบุ → ใช้ที่ว่างปฏิบัติงาน 0.9 ม.
+window.INV_CLR_ID = {
+  h5:{side:0.35, top:0.3, bottom:0.4, front:0.9, b2b:0.5, src:'Huawei SUN2000-(2KTL-6KTL)-L1 User Manual Fig. 4-2/4-3: ข้าง ≥350, บน ≥300, ล่าง ≥400 มม.'},
+  h6:{side:0.35, top:0.3, bottom:0.4, front:0.9, b2b:0.5, src:'Huawei SUN2000-(2KTL-6KTL)-L1 User Manual Fig. 4-2/4-3: ข้าง ≥350, บน ≥300, ล่าง ≥400 มม.'}
+};
+window.INV_CLR_OF = iv => (window.INV_CLR_ID || {})[iv.id] || window.INV_CLR[iv.brand] || window.INV_CLR[''];
 // ห้องอินเวอร์เตอร์: โครงเหล็กรางน้ำ (C-channel) แขวนอินเวอร์เตอร์ + ตู้ MDB 1 ตู้ + ตู้ SmartLogger + ตู้ไฟเซอร์วิส
 // ในอาคาร = รั้วเชนลิงก์มีประตู ไม่มีหลังคา, นอกอาคาร = รั้วเชนลิงก์ + หลังคาเมทัลชีททรงเพิงหมาแหงน + พื้นคอนกรีต
 window.ROOM_SPEC = {
@@ -56,7 +63,17 @@ window.ROOM_SPEC = {
   mdbGap:0.3,        // ระยะ MDB ถึงโครง
   cabSlot:0.55,      // ช่องบนโครงสำหรับตู้ SmartLogger / ตู้ไฟเซอร์วิส (รวมระยะข้าง)
   logger:[0.40,0.50,0.20], svc:[0.40,0.50,0.15],   // ขนาดตู้ กว้าง×สูง×ลึก (ม.)
-  fenceH:2.0, door:0.9, roofOver:0.3, roofHi:3.0, roofLo:2.6, roofPost:3.0
+  fenceH:2.0, door:0.9, roofOver:0.3, roofHi:3.0, roofLo:2.6, roofPost:3.0,
+  // บ้านพักอาศัย: อินเวอร์เตอร์ติดผนัง + ตู้โซลาร์ (เบรกเกอร์ AC/กันฟ้าผ่า) วางข้างกัน · ไกลจากตู้เมนบ้าน → เพิ่มกล่องเบรกเกอร์ที่ตู้เมน
+  resBox:{'30x40':[0.30,0.40,0.20], '40x60':[0.40,0.60,0.20]},   // ตู้โซลาร์ กว้าง×สูง×ลึก (ม.)
+  resExt:[0.20,0.30,0.20],                                         // กล่องเพิ่มที่ตู้เมนบ้าน
+  canopyOver:0.3,                                                  // กันสาดเหนือเครื่อง (นอกบ้าน) ยื่นเลยอุปกรณ์รอบด้าน
+  // ระดับใช้งาน (กึ่งกลางตู้โซลาร์/ด้ามเบรกเกอร์ และกึ่งกลางอินเวอร์เตอร์) — ผู้ใหญ่สูง ~160 ซม. ใช้งานสะดวก, สูงพ้นมือเด็ก
+  // เพดาน: ด้ามสับเบรกเกอร์ ณ ตำแหน่งสูงสุดต้องไม่เกิน 2.0 ม. จากพื้น (NEC 404.8(A); มาตรฐาน วสท. อ้างอิงแนวเดียวกัน)
+  // คู่มือ Huawei L1: ห้ามติดตั้งในที่เด็กเอื้อมถึง · ที่ว่างหน้าตู้ไฟ ≥ 0.9 ม. (NEC 110.26(A)(1) ≤ 600 V, Condition 1)
+  resOp:1.6, resOpMin:1.5, resOpMax:1.8, resFront:0.9,
+  // รางวายเวย์ (ตามงานจริง): แนวนอนใต้อินเวอร์เตอร์+ตู้โซลาร์ รับสายจากด้านล่าง แล้วเลี้ยวขึ้นแนวตั้งข้างตู้โซลาร์ไปฝ้า/ชายคา
+  resWW:{h:0.065, d:0.065, w:0.10, gap:0.05, name:'รางวายเวย์ 2½″×2½″ (65×65 มม.) พ่นสีกันสนิม พร้อมฝา'}
 };
 // ตู้ MDB ตามกระแสรวม (A): [กระแสสูงสุด, กว้าง, สูง, ลึก]
 window.MDB_SIZE = [[250,0.8,1.8,0.4],[630,1.0,2.0,0.5],[1600,1.2,2.1,0.6],[99999,1.6,2.2,0.8]];
@@ -106,7 +123,11 @@ window.EQUIP = (() => {
     svc:   {name:'ตู้ไฟเซอร์วิส', c:'#c2410c', c2:'#fdba74'},
     fence: {name:'รั้วเชนลิงก์ + ประตู', c:'#6b7785', c2:'#c9d2dc'},
     roof:  {name:'หลังคาเมทัลชีท (เพิงหมาแหงน)', c:'#8a94a3', c2:'#e3e8ee'},
-    clr:   {name:'ระยะว่างตามคู่มือ (ห้ามวางของ)', c:'#16a34a', c2:'#bbf7d0'}
+    clr:   {name:'ระยะว่างตามคู่มือ (ห้ามวางของ)', c:'#16a34a', c2:'#bbf7d0'},
+    sbox:  {name:'ตู้โซลาร์ (เบรกเกอร์ AC + กันฟ้าผ่า)', c:'#0e7490', c2:'#67e8f9'},
+    ext:   {name:'กล่องเบรกเกอร์เพิ่มที่ตู้เมนบ้าน', c:'#a16207', c2:'#fde047'},
+    wall:  {name:'ผนังอาคาร', c:'#8b8378', c2:'#e7e2da'},
+    ww:    {name:'รางวายเวย์ (ใต้อุปกรณ์ + ขึ้นฝ้า)', c:'#5b6470', c2:'#a3acb7'}
   };
   const G = (k, c, c2) => `<defs><linearGradient id="g-${k}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c2}"/><stop offset="1" stop-color="${c}"/></linearGradient></defs>`;
   const body = {
@@ -126,7 +147,11 @@ window.EQUIP = (() => {
     fence: (c, g) => `<rect x="3" y="4" width="18" height="16" fill="${g}" fill-opacity=".35" stroke="${c}" stroke-width="1.6"/><path d="M3 8l12 12M3 14l6 6M9 4l12 12M15 4l6 6M21 8L9 20M21 14l-6 6M15 4L3 16M9 4L3 10" stroke="${c}" stroke-width=".8"/>`,
     roof:  (c, g) => `<path d="M2 9l20-5v4L2 13z" fill="${g}" stroke="${c}" stroke-width="1.2"/><path d="M5 12v9M19 8v13" stroke="${c}" stroke-width="2"/>`,
     clr:   (c, g) => `<rect x="3" y="3" width="18" height="18" rx="2" fill="${g}" fill-opacity=".5" stroke="${c}" stroke-width="1.4" stroke-dasharray="3 2"/><path d="M8 12h8M8 12l2-2M8 12l2 2M16 12l-2-2M16 12l-2 2" stroke="${c}" stroke-width="1.4" fill="none"/>`,
-    mdb:   (c, g) => `<rect x="5" y="2.5" width="14" height="19" rx="1.5" fill="${g}" stroke="${c}" stroke-width="1.2"/><path d="M12 2.5v19" stroke="#fff" stroke-opacity=".7"/><path d="M8 9h2M14 9h2" stroke="#fff" stroke-width="1.6"/><path d="M12.6 12l-1.6 3h2l-1.6 3" fill="none" stroke="#ffd400" stroke-width="1.3"/>`
+    mdb:   (c, g) => `<rect x="5" y="2.5" width="14" height="19" rx="1.5" fill="${g}" stroke="${c}" stroke-width="1.2"/><path d="M12 2.5v19" stroke="#fff" stroke-opacity=".7"/><path d="M8 9h2M14 9h2" stroke="#fff" stroke-width="1.6"/><path d="M12.6 12l-1.6 3h2l-1.6 3" fill="none" stroke="#ffd400" stroke-width="1.3"/>`,
+    sbox:  (c, g) => `<rect x="4" y="3" width="16" height="18" rx="1.5" fill="${g}" stroke="${c}" stroke-width="1.2"/><path d="M7 9h10" stroke="#fff" stroke-width="1"/><rect x="7.5" y="10.5" width="2.4" height="4" fill="#fff"/><rect x="11" y="10.5" width="2.4" height="4" fill="#fff"/><path d="M15.8 9.8l-1.4 2.6h1.8l-1.4 2.6" fill="none" stroke="#ffd400" stroke-width="1.2"/>`,
+    ext:   (c, g) => `<rect x="6" y="5" width="12" height="15" rx="1.5" fill="${g}" stroke="${c}" stroke-width="1.2"/><rect x="10.7" y="9" width="2.6" height="5" fill="#fff"/><path d="M2 12h4M18 12h4" stroke="${c}" stroke-width="1.6" stroke-dasharray="1.6 1.2"/>`,
+    ww:    (c, g) => `<path d="M3 17h15V3h3v17H3z" fill="${g}" stroke="${c}" stroke-width="1.2" stroke-linejoin="round"/><path d="M7 10v7M11 12v5" stroke="#222" stroke-width="1.4"/>`,
+    wall:  (c, g) => `<rect x="2" y="3" width="20" height="18" fill="${g}" stroke="${c}" stroke-width="1.2"/><path d="M2 9h20M2 15h20M8 3v6M16 3v6M5 9v6M13 9v6M20 9v6M8 15v6M16 15v6" stroke="${c}" stroke-width=".9"/>`
   };
   for (const k in E) E[k].svg = S(G(k, E[k].c, E[k].c2) + body[k](E[k].c, `url(#g-${k})`));
   return E;
@@ -185,5 +210,12 @@ window.PRICES = {
   rfence:850,    // รั้วเชนลิงก์ สูง 2 ม. ต่อเมตร รวมเสา
   rdoor:6500,    // ประตูรั้วเชนลิงก์ + กุญแจ
   rroof:1400,    // หลังคาเมทัลชีทเพิงหมาแหงน รวมโครงเหล็ก ต่อ ตร.ม.
-  rslab:1100     // พื้นคอนกรีตเสริมเหล็กหนา 10 ซม. ต่อ ตร.ม.
+  rslab:1100,    // พื้นคอนกรีตเสริมเหล็กหนา 10 ซม. ต่อ ตร.ม.
+  // บ้านพักอาศัย (ประมาณการ — เบรกเกอร์/กันฟ้าผ่าอยู่ในหมวด AC)
+  rbox30:1800, rbox40:3200,   // ตู้โซลาร์กันน้ำ IP65 + รางปีกนก ขนาด 30×40 / 40×60 ซม.
+  rext:900,      // กล่องเบรกเกอร์ 20×30×20 ซม. ที่ตู้เมนบ้าน
+  rwall:450,     // พุก/น็อตยึดผนัง + ท่อร้อยสายเข้าตู้ ต่อจุดอุปกรณ์
+  rww:320,       // รางวายเวย์ 2½″×2½″ พร้อมฝา ต่อเมตร (รวมขายึด)
+  rwwf:280,      // ข้องอ/ฝาปิดปลาย/ข้อต่อรางวายเวย์ ต่อชิ้น
+  rcan:1500      // กันสาดเหนืออินเวอร์เตอร์ (เมทัลชีท/โพลีคาร์บอเนต + ขายึด) ต่อ ตร.ม.
 };

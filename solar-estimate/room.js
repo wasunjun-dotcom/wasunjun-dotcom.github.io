@@ -6,11 +6,82 @@
 window.ROOM = (() => {
   const Q = () => window.ROOM_SPEC, r2 = v => Math.ceil(v*10 - 1e-6)/10;
 
+  /* ---------- บ้านพักอาศัย: อินเวอร์เตอร์ติดผนัง + ตู้โซลาร์ข้างกัน (ไม่มีห้อง/รั้ว/MDB/SmartLogger) ----------
+     พิกัด: x = ตามแนวผนัง, y = จากด้านหน้า (y = 0) ไปถึงผนัง (y = D) */
+  function layoutRes(sys, rm = {}){
+    const q = Q(), iv = sys.iv, n = sys.n, [w, h, d] = window.INV_DIM[iv.id] || window.INV_DIM.custom;
+    const c = window.INV_CLR_OF(iv), type = rm.type === 'in' ? 'in' : 'out';
+    const bk = q.resBox[rm.box] ? rm.box : '30x40', [bw, bh, bd] = q.resBox[bk], far = rm.far === '1';
+    // ระดับใช้งาน op = กึ่งกลางตู้โซลาร์ (ด้ามเบรกเกอร์) และกึ่งกลางอินเวอร์เตอร์ — ไม่เกิน 2.0 ม. (NEC 404.8)
+    const op = Math.min(2.0, Math.max(1.2, +rm.hop || q.resOp));
+    const cm = v => Math.round(v*100)/100;
+    const bottom = cm(Math.max(c.bottom, op - h/2)), top = cm(bottom + h), bz = cm(Math.max(0.5, op - bh/2)), boxTop = cm(bz + bh);
+    const needH = r2(Math.max(top, boxTop) + c.top + (type === 'out' ? 0.15 : 0));
+    // ความยาวผนัง: ระยะข้างตามคู่มือ (ซ้ายสุด + ระหว่างเครื่อง + ถึงตู้โซลาร์) + เครื่อง + ตู้โซลาร์ — ไม่เผื่อปลายด้านนอกตู้โซลาร์ (ตู้ไม่ปล่อยความร้อน)
+    // + รางวายเวย์แนวตั้งขึ้นฝ้าข้างตู้โซลาร์ (ถ้ามี)
+    const WW = q.resWW, riser = rm.riser !== '0', rW = riser ? WW.gap + WW.w : 0;
+    const req = {W:r2(c.side*(n + 1) + n*w + bw + rW), D:r2(Math.max(d, bd) + c.front), H:needH};
+    const AW = +rm.W || 0, AD = +rm.D || 0, auto = !(AW > 0 && AD > 0), msgs = [];
+    const fit = auto || (AW >= req.W - 1e-6 && AD >= req.D - 1e-6);
+    const W = fit ? req.W : r2(AW), D = fit ? req.D : r2(AD);
+    const placed = fit ? n : AD >= req.D - 1e-6 ? Math.min(n, Math.max(0, Math.floor((AW - c.side - bw - rW + 1e-6)/(w + c.side)))) : 0;
+    if (!fit) msgs.push(`ผนัง ${AW}×${AD} ม. ติดได้ ${placed} จาก ${n} เครื่อง — ต้องการผนังยาว ${req.W} ม. และหน้าผนังว่าง ${req.D} ม.`);
+    const P = {inv:[], clr:[], box:null};
+    for (let i = 0; i < placed; i++) P.inv.push({face:'A', i:i + 1, x:c.side + i*(w + c.side), y:D - d, w, d});
+    const bx = c.side + placed*(w + c.side);
+    P.box = {x:bx, y:D - bd, w:bw, h:bh, d:bd, z:bz};
+    const eqW = bx + bw - c.side + 0.0001;
+    P.clr.push([c.side, D - Math.max(d, bd) - c.front, Math.max(0, eqW), c.front]);
+    // รางวายเวย์: แนวนอนใต้อุปกรณ์ (ขอบบนห่างใต้เครื่องตามระยะล่างของคู่มือ) + แนวตั้งขึ้นฝ้าข้างตู้โซลาร์
+    const wwTop = cm(Math.max(0.3, bottom - c.bottom)), wwZ = cm(wwTop - WW.h), x0w = (P.inv[0] ? P.inv[0].x : bx) - 0.05;
+    const xR = bx + bw + rW, ceil = (+rm.H || 0) > 0 ? +rm.H : needH + 0.1;
+    P.ww = {x:x0w, z:wwZ, len:cm(xR - x0w), h:WW.h, d:WW.d, rx:riser ? bx + bw + WW.gap : null, rTop:ceil};
+    const wwH = P.ww.len, wwV = riser ? cm(ceil - wwZ) : 0;
+    const canopy = type === 'out' ? r2((eqW + 2*q.canopyOver)*(Math.max(d, bd) + q.canopyOver)) : 0;
+    return {cat:'res', iv, n, w, h, d, c, type, W, D, AW:auto ? W : AW, AD:auto ? D : AD, AH:+rm.H || 0, auto, fit, req, msgs, P,
+      bottom, top, needH, op, boxTop, box:{k:bk, w:bw, h:bh, d:bd}, ext:far ? q.resExt : null, far, nA:placed, nB:0, mode:0,
+      riser, rW, frameH:top, roofLo:needH, roofHi:needH, qty:{canopy, eqW, wwH, wwV}};
+  }
+  function assessRes(L, sys, rm){
+    const q = Q(), c = L.c, rq = L.req, n = L.n, AW = +rm.W || 0, AD = +rm.D || 0, AH = +rm.H || 0, measured = AW > 0 && AD > 0;
+    const out = L.type === 'out', placed = L.nA, needH = rq.H, hOK = !(AH > 0) || AH >= needH - 1e-6;
+    const status = !measured ? 'auto' : (L.fit && hOK ? 'ok' : 'no'), lim = [], need = [], sol = [];
+    const best = {W:rq.W, D:rq.D, t:'ติดผนัง อินเวอร์เตอร์ + ตู้โซลาร์ข้างกัน'};
+    if (measured && AD < rq.D - 1e-6) lim.push(`ระยะว่างหน้าผนัง ${m1(AD)} ม. ไม่พอ — ขาด ${m1(rq.D - AD)} ม. (ต้องการ ${m1(rq.D)} ม. = ตัวเครื่องลึก ${m1(Math.max(L.d, L.box.d))} + ทางเดินหน้าเครื่อง ${m1(c.front)} ม.)`);
+    if (measured && AW < rq.W - 1e-6) lim.push(`ผนังยาว ${m1(AW)} ม. ไม่พอ — ขาด ${m1(rq.W - AW)} ม. (ต้องการ ${m1(rq.W)} ม. = ระยะข้างตามคู่มือ ${m1(c.side)}×${n + 1} + อินเวอร์เตอร์ ${n}×${m1(L.w)} + ตู้โซลาร์ ${m1(L.box.w)}${L.riser ? ` + รางวายเวย์ขึ้นฝ้า ${m1(L.rW)}` : ''} ม.)`);
+    if (measured && !L.fit) lim.push(`ติดอินเวอร์เตอร์ได้ ${placed} จาก ${n} เครื่อง`);
+    const eqTop = Math.max(L.top, L.boxTop), dOp = L.op - q.resOpMin;
+    if (!hOK) lim.push(`ความสูงผนังที่ใช้ได้ ${m1(AH)} ม. ต่ำกว่าที่ต้องการ ${m1(needH)} ม. (ระดับใช้งาน ${m1(L.op)} ม. → ขอบบนอุปกรณ์ ${m1(eqTop)} + เหนือเครื่องว่าง ≥ ${m1(c.top)} ม.${out ? ' + กันสาด' : ''})`);
+    need.push(`ผนังยาวอย่างน้อย ${m1(rq.W)} ม. และหน้าผนังว่าง ${m1(rq.D)} ม. (${n > 1 ? `อินเวอร์เตอร์ ${n} เครื่อง` : 'อินเวอร์เตอร์'} + ตู้โซลาร์ ${L.box.k.replace('x', '×')} ซม. วางข้างกัน)`);
+    need.push(`ความสูงโล่งของผนังอย่างน้อย ${m1(needH)} ม. (ระดับใช้งาน ${m1(L.op)} ม. — ผู้ใหญ่ใช้งานได้ พ้นมือเด็ก · ด้ามเบรกเกอร์ไม่เกิน 2.0 ม.)`);
+    need.push(`ระยะห่างอินเวอร์เตอร์ถึงตู้โซลาร์/เครื่องข้างเคียง ≥ ${Math.round(c.side*1000)} มม. ตามคู่มือ (ลดไม่ได้ — กระทบการระบายความร้อน)`);
+    if (L.far) need.push(`กล่องเบรกเกอร์ ${q.resExt.map(v => v*100).join('×')} ซม. ที่ตู้เมนบ้าน — เว้นผนังข้างตู้เมนประมาณ ${m1(q.resExt[0] + 0.2)} × ${m1(q.resExt[1] + 0.2)} ม.`);
+    if (status === 'no'){
+      if (AW < rq.W - 1e-6){
+        const Wn = r2(c.side*(n + 1) + n*L.w), ok = Wn <= AW + 1e-6;
+        sol.push({t:'ติดตู้โซลาร์ผนังข้างเคียง', d:`ย้ายตู้โซลาร์ไปผนังมุมตั้งฉาก/ข้างประตู เหลือผนังสำหรับอินเวอร์เตอร์ ${m1(Wn)} ม.${ok ? ' → พอดีกับผนังที่มี' : ' (ยังไม่พอ)'}`});
+        if (L.box.k === '40x60'){ const W3 = r2(rq.W - 0.1); sol.push({t:'ใช้ตู้โซลาร์ขนาด 30×40 ซม.', d:`ลดความยาวผนังที่ต้องการเหลือ ${m1(W3)} ม.${W3 <= AW + 1e-6 ? ' → พอดี' : ''} (ถ้าอุปกรณ์ในตู้พอ)`}); }
+        if (n > 1 && sys.iv.id !== 'custom'){ const tot = sys.iv.ac*n, big = (window.INVERTERS || []).filter(x => x.brand === sys.iv.brand && x.ph === sys.iv.ph && x.ac >= tot - 1e-6).sort((a, b) => a.ac - b.ac)[0];
+          if (big){ const [w2] = window.INV_DIM[big.id] || window.INV_DIM.custom, W2 = r2(c.side*2 + w2 + L.box.w + L.rW);
+            sol.push({t:'ใช้อินเวอร์เตอร์เครื่องเดียว', d:`${big.name} × 1 (${big.ac} kW เทียบเดิม ${tot} kW) ใช้ผนัง ${m1(W2)} ม.${W2 <= AW + 1e-6 ? ' → พอดี' : ''} — ต้องตรวจ string/MPPT ใหม่ในแท็บ 2`}); } }
+      }
+      if (AD < rq.D - 1e-6) sol.push({t:'เปิดพื้นที่หน้าผนัง', d:`ย้ายสิ่งของหน้าผนัง (รถ ชั้นวาง ถังน้ำ) ให้ว่าง ≥ ${m1(rq.D)} ม. หรือเลือกผนังที่ด้านหน้าโล่ง — ต้องเข้าไปบำรุงรักษาได้`});
+      if (!L.fit) sol.push({t:'เลือกผนังอื่น', d:`ผนังยาว ≥ ${m1(rq.W)} ม. หน้าว่าง ≥ ${m1(rq.D)} ม. สูงโล่ง ≥ ${m1(needH)} ม. ใกล้ตู้เมนบ้าน (ถ้าไกลต้องเพิ่มกล่องเบรกเกอร์ที่ตู้เมน)`});
+      if (!hOK && dOp > 0.01) sol.push({t:`ลดระดับใช้งานเหลือ ${m1(q.resOpMin)} ม.`, d:`ต้องการผนังสูง ${m1(needH - dOp)} ม.${AH >= needH - dOp - 1e-6 ? ' → พอดี' : ' (ยังไม่พอ)'} — ยังพ้นมือเด็กเล็ก ควรล็อกฝาตู้`});
+      if (!hOK && out) sol.push({t:'ติดใต้ชายคาเดิม (ไม่ทำกันสาด)', d:`ลดความสูงที่ต้องการลง 0.15 ม. เหลือ ${m1(needH - 0.15)} ม.${AH >= needH - 0.15 - 1e-6 ? ' → พอดี' : ''}`});
+      if (!hOK) sol.push({t:'หาผนังที่สูงพอ', d:`ผนังต้องโล่งถึง ${m1(needH)} ม. — ห้ามลดระยะเหนือเครื่อง ≥ ${m1(c.top)} ม. ตามคู่มือ`});
+    }
+    if (out) sol.push({t:'กันแดด/ฝน', d:'ติดใต้ชายคาหรือทำกันสาดเหนืออินเวอร์เตอร์และตู้โซลาร์ หลีกเลี่ยงแดดบ่ายส่องตรง'});
+    return {status, measured, AW, AD, AH, needH, hOK, placed, n, best, lim, need, sol,
+      note:'ไม่แนะนำลดระยะว่างตามคู่มือ (ระยะข้าง/บน/หน้าเครื่อง) เพราะกระทบการระบายความร้อน การบำรุงรักษา และการรับประกันของผู้ผลิต'};
+  }
+
   function layout(sys, rm = {}){
     if (!sys) return null;
+    if (rm.cat === 'res') return layoutRes(sys, rm);
     const q = Q(), iv = sys.iv, n = sys.n;
     const [w, h, d] = window.INV_DIM[iv.id] || window.INV_DIM.custom;
-    const c = window.INV_CLR[iv.brand] || window.INV_CLR[''];
+    const c = window.INV_CLR_OF(iv);
     const It = iv.ac*1000/(iv.ph === 3 ? Math.sqrt(3)*400 : 230)*n;
     const ms = window.MDB_SIZE.find(x => It <= x[0]) || window.MDB_SIZE.at(-1), mdb = {w:ms[1], h:ms[2], d:ms[3]};
     const gap = Math.max(c.b2b, q.tray + 2*q.frameD);           // ระยะหลังเครื่องถึงหลังเครื่อง (รวมโครง 2 ฝั่ง + ช่องราง)
@@ -68,7 +139,76 @@ window.ROOM = (() => {
     const qty = {cch, bases:posts, trayM:fLen + (mode === 2 ? 0.3 : 0) + 2.5, fence:Math.max(0, 2*(W + D) - q.door),
       roof:type === 'out' ? (W + 2*q.roofOver)*(D + 2*q.roofOver) : 0, slab:type === 'out' ? W*D : 0, frameLen:fLen, posts};
     return {iv, n, w, h, d, c, mdb, gap, mode, W:r2(W), D:r2(D), auto, type, nA, nB, fit, req, msgs, P, yA, yB, x0, fEnd, bottom, top, qty, It,
-      frameH, roofLo, roofHi, AW:auto ? r2(W) : AW, AD:auto ? r2(D) : AD};
+      frameH, roofLo, roofHi, AW:auto ? r2(W) : AW, AD:auto ? r2(D) : AD, AH:+rm.H || 0};
+  }
+
+  /* ---------- วิเคราะห์พื้นที่ไม่พอ → ข้อจำกัด + ขนาดขั้นต่ำ + ทางเลือกให้ลูกค้า ---------- */
+  const m1 = v => (Math.round(v*100)/100).toLocaleString('th-TH', {maximumFractionDigits:2});
+  function assess(L, sys, rm = {}){
+    if (!L || !sys) return null;
+    if (L.cat === 'res') return assessRes(L, sys, rm);
+    const q = Q(), c = L.c, rq = L.req, n = L.n, AW = +rm.W || 0, AD = +rm.D || 0, AH = +rm.H || 0, measured = AW > 0 && AD > 0;
+    const out = L.type === 'out', placed = L.nA + L.nB, cab = 2*q.cabSlot;
+    const needH = out ? L.roofHi : r2(Math.max(L.frameH, L.top + c.top));
+    const hOK = !(AH > 0) || AH >= needH - 1e-6;
+    const best = rq.LS*rq.DS <= rq.LD*rq.DD ? {W:rq.LS, D:rq.DS, t:'แขวนด้านเดียว'} : {W:rq.LD, D:rq.DD, t:'แขวน 2 ด้านหลังชนกัน'};
+    const status = !measured ? 'auto' : (L.fit && hOK ? 'ok' : 'no');
+    const lim = [], need = [], sol = [];
+    const lenParts = `MDB ${m1(L.mdb.w)} + ช่องว่าง ${m1(q.mdbGap)} + ตู้ SL/SV ${m1(cab)} + อินเวอร์เตอร์ ${n}×(${m1(L.w)}+${m1(c.side)})+${m1(c.side)} + ขอบ ${m1(q.margin*2)} ม.`;
+    const depParts = `ขอบ ${m1(q.margin)} + โครง ${m1(q.frameD)} + ตัวเครื่องลึก ${m1(L.d)} + ทางเดินหน้าเครื่อง ${m1(c.front)} ม.`;
+    if (measured && !L.fit){
+      if (AD < rq.DS) lim.push(`ความลึก ${m1(AD)} ม. ไม่พอแม้แขวนด้านเดียว — ขาด ${m1(rq.DS - AD)} ม. (ต้องการ ${m1(rq.DS)} ม. = ${depParts})`);
+      else if (AD < rq.DD){
+        lim.push(`ความลึก ${m1(AD)} ม. พอสำหรับแขวนด้านเดียวเท่านั้น (แขวน 2 ด้านหลังชนกันต้องลึก ${m1(rq.DD)} ม.)`);
+        if (AW < rq.LS) lim.push(`ความยาว ${m1(AW)} ม. แขวนด้านเดียวได้ ${placed} เครื่อง — ขาด ${m1(rq.LS - AW)} ม. (ต้องการ ${m1(rq.LS)} ม. = ${lenParts})`); }
+      else if (AW < rq.LD) lim.push(`แม้แขวน 2 ด้านหลังชนกัน ความยาว ${m1(AW)} ม. ยังขาด ${m1(rq.LD - AW)} ม. (ต้องการ ${m1(rq.LD)} ม.)`);
+      lim.push(`วางอินเวอร์เตอร์ได้ ${placed} จาก ${n} เครื่อง — ขาด ${n - placed} เครื่อง`);
+    }
+    if (!hOK) lim.push(`ความสูงที่ใช้ได้ ${m1(AH)} ม. ต่ำกว่าที่ต้องการ ${m1(needH)} ม. (เครื่องสูงจากพื้น ${m1(L.bottom)} + ตัวเครื่อง ${m1(L.h)} + เหนือเครื่องว่าง ≥ ${m1(c.top)} ม.${out ? ' + หลังคาเพิงหมาแหงน' : ''})`);
+    // ขนาดขั้นต่ำที่ต้องการ
+    need.push(`พื้นที่อย่างน้อย ${m1(best.W)} × ${m1(best.D)} ม. = ${m1(best.W*best.D)} ตร.ม. (${best.t})`);
+    const alt = best.W === rq.LS ? {W:rq.LD, D:rq.DD, t:'แขวน 2 ด้านหลังชนกัน'} : {W:rq.LS, D:rq.DS, t:'แขวนด้านเดียว'};
+    need.push(`หรือ ${m1(alt.W)} × ${m1(alt.D)} ม. = ${m1(alt.W*alt.D)} ตร.ม. (${alt.t})`);
+    if (measured && !L.fit){
+      const lenAtD = AD >= rq.DD ? Math.min(rq.LS, rq.LD) : AD >= rq.DS ? rq.LS : null;
+      const depAtW = AW >= rq.LS ? rq.DS : AW >= rq.LD ? rq.DD : null;
+      if (lenAtD) need.push(`ถ้าความลึกคงเดิม ${m1(AD)} ม. → ต้องยาวอย่างน้อย ${m1(lenAtD)} ม. (เพิ่ม ${m1(lenAtD - AW)} ม.)`);
+      if (depAtW) need.push(`ถ้าความยาวคงเดิม ${m1(AW)} ม. → ต้องลึกอย่างน้อย ${m1(depAtW)} ม. (เพิ่ม ${m1(depAtW - AD)} ม.)`);
+    }
+    need.push(`ความสูงโล่งอย่างน้อย ${m1(needH)} ม.${out ? ' (รวมหลังคา)' : ''}`);
+    // ทางเลือกให้ลูกค้า (เฉพาะเมื่อไม่พอ)
+    if (status === 'no'){
+      const fits = (Wn, Dn) => Wn <= AW + 1e-6 && Dn <= AD + 1e-6;
+      if (!L.fit) sol.push({t:'ขยายพื้นที่', d:`ให้ได้อย่างน้อย ${m1(best.W)} × ${m1(best.D)} ม. — รื้อ/ย้ายสิ่งของ หรือขยับแนวรั้ว`});
+      // เปลี่ยนเป็นรุ่นใหญ่ขึ้น (จำนวนเครื่องน้อยลง)
+      if (!L.fit && sys.iv.id !== 'custom'){
+        const tot = sys.iv.ac*n, curA = best.W*best.D; let near = null, done = false;
+        for (const iv of (window.INVERTERS || []).filter(x => x.brand === sys.iv.brand && x.ph === sys.iv.ph && x.ac > sys.iv.ac).sort((a, b) => a.ac - b.ac)){
+          const n2 = Math.ceil(tot/iv.ac - 1e-6), Lx = layout({iv, n:n2}, rm);
+          if (!Lx) continue;
+          if (Lx.fit){ sol.push({t:'ใช้อินเวอร์เตอร์รุ่นใหญ่ขึ้น', d:`${iv.name} × ${n2} เครื่อง (รวม ${iv.ac*n2} kW เทียบเดิม ${tot} kW) วางในพื้นที่เดิมได้ ห้อง ${m1(Lx.W)} × ${m1(Lx.D)} ม. — ต้องตรวจ string/MPPT ใหม่ในแท็บ 2`}); done = true; break; }
+          const r = Lx.req, o = r.LS*r.DS <= r.LD*r.DD ? [r.LS, r.DS] : [r.LD, r.DD];
+          if (o[0]*o[1] < curA - 0.01 && (!near || o[0]*o[1] < near.a)) near = {iv, n2, W:o[0], D:o[1], a:o[0]*o[1]};
+        }
+        if (!done && near) sol.push({t:'ใช้อินเวอร์เตอร์รุ่นใหญ่ขึ้น (ลดพื้นที่)', d:`${near.iv.name} × ${near.n2} เครื่อง ต้องการพื้นที่ลดลงเหลือ ${m1(near.W)} × ${m1(near.D)} ม. — ยังไม่พอกับพื้นที่ที่มี ใช้ร่วมกับทางเลือกอื่น · ต้องตรวจ string/MPPT ใหม่`});
+      }
+      // ย้าย MDB ออกนอกห้อง
+      const save = L.mdb.w + q.mdbGap;
+      if (!L.fit && AD >= rq.DS - 1e-6){ const ok = fits(rq.LS - save, rq.DS) || fits(rq.LD - save, rq.DD);
+        sol.push({t:'ย้ายตู้ MDB ออกนอกห้อง', d:`ติดตั้ง MDB ชิดผนังอาคาร/ใช้ตู้ MDB เดิม ลดความยาวได้ ${m1(save)} ม.${ok ? ' → พอดีกับพื้นที่ที่มี' : ' (ยังไม่พอ ต้องใช้ร่วมกับทางเลือกอื่น)'}`}); }
+      // แยก 2 จุด
+      if (!L.fit && placed > 0 && placed < n){ const rest = n - placed;
+        sol.push({t:'แยกเป็น 2 จุด', d:`จุดนี้วาง ${placed} เครื่อง + MDB/SL/SV · จุดที่ 2 วาง ${rest} เครื่อง ใช้พื้นที่อย่างน้อย ${m1(r2(c.side + rest*(L.w + c.side) + 2*q.margin))} × ${m1(rq.DS)} ม. (แขวนด้านเดียว) — สาย AC ไป MDB ยาวขึ้น`}); }
+      // แขวนที่ผนัง/ใกล้แผง
+      if (!L.fit){ const Wm = r2(L.x0 + cab + q.margin), Dm = r2(q.margin + Math.max(L.mdb.d, q.frameD + 0.3) + c.front);
+        sol.push({t:'แขวนอินเวอร์เตอร์ที่ผนังอาคาร / ใต้หลังคาใกล้แผง', d:`ห้องนี้เหลือเฉพาะ MDB + SL + SV ขนาดประมาณ ${m1(Wm)} × ${m1(Dm)} ม.${fits(Wm, Dm) ? ' (พอดีกับพื้นที่ที่มี)' : ''} — อินเวอร์เตอร์ยังต้องมีระยะว่างตามคู่มือ และกันแดด/ฝนตรง`}); }
+      if (!hOK){
+        if (out && AH >= Math.max(L.frameH, L.top + c.top) - 1e-6) sol.push({t:'เปลี่ยนรูปแบบหลังคา', d:`ใช้หลังคาแบน/ใต้ชายคาอาคารเดิม (เลือก Indoor) — ต้องการเพียง ${m1(Math.max(L.frameH, L.top + c.top))} ม.`});
+        else sol.push({t:'หาจุดที่สูงพอ', d:`ลดความสูงโครงไม่ได้ เพราะเครื่องต้องสูงจากพื้น ≥ ${m1(L.bottom)} ม. และเหนือเครื่องว่าง ≥ ${m1(c.top)} ม. → ต้องใช้จุดที่สูงอย่างน้อย ${m1(needH)} ม.`});
+      }
+    }
+    return {status, measured, AW, AD, AH, needH, hOK, placed, n, best, lim, need, sol,
+      note:'ไม่แนะนำลดระยะว่างตามคู่มือ (ทางเดินหน้าเครื่อง ระยะข้าง/บน) เพราะกระทบการระบายความร้อน การบำรุงรักษา และการรับประกันของผู้ผลิต'};
   }
 
   /* ---------- ภาพผัง (มุมบน) ---------- */
@@ -78,8 +218,59 @@ window.ROOM = (() => {
     return `<path d="M${x1} ${y}H${x2}M${x1} ${y-4}v8M${x2} ${y-4}v8" stroke="#13386e" stroke-width="1"/>${T((x1+x2)/2, y + t, label, {fs:11, c:'#13386e', w:600})}`; }
   function dimV(x, y1, y2, label){ return `<path d="M${x} ${y1}V${y2}M${x-4} ${y1}h8M${x-4} ${y2}h8" stroke="#13386e" stroke-width="1"/>${T(x - 5, (y1+y2)/2, label, {fs:11, c:'#13386e', w:600, r:-90})}`; }
   let sid = 0;   // id ของ pattern ต้องไม่ซ้ำ (ภาพเดียวกันอาจอยู่ทั้งในแท็บและในรายงาน)
+  // บ้านพักอาศัย — ผังมุมบนของผนัง: ผนังอยู่บนสุดของภาพ อุปกรณ์ชิดผนัง ระยะว่างหน้าเครื่องอยู่ด้านล่าง
+  function planRes(L, px){
+    const AW = Math.max(L.AW, L.W), AD = Math.max(L.AD, L.D), big = AW > L.W + 0.05 || AD > L.D + 0.05;
+    const u = ++sid, E = EQ(), pad = 46, s = Math.min((px - 2*pad)/AW, 260/AD), Wp = AW*s + 2*pad, Hp = AD*s + 2*pad + 30;
+    const X = x => pad + x*s, Y = y => pad + 14 + y*s;             // y = D (ผนัง) อยู่บน → กลับแกน
+    const Yr = y => Y(AD - y), R = (x, y, w, d, fill, st, ex = '') => `<rect x="${X(x)}" y="${Yr(y + d)}" width="${w*s}" height="${d*s}" fill="${fill}" stroke="${st}" ${ex}/>`;
+    const oy = AD - L.D;                                           // อุปกรณ์อยู่ชิดผนังของพื้นที่ว่าง
+    let g = `<defs><pattern id="ht${u}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0v6" stroke="${E.clr.c}" stroke-width="1" stroke-opacity=".5"/></pattern></defs><rect width="${Wp}" height="${Hp}" fill="#fff"/>`;
+    if (big){ g += `<rect x="${X(0)}" y="${Yr(AD)}" width="${AW*s}" height="${AD*s}" fill="#e5e9ef" stroke="#9aa6b2" stroke-dasharray="8 5"/>`;
+      g += T(X(AW) - 6, Yr(0) - 6, `พื้นที่ว่างที่มี ${f2(AW)}×${f2(AD)} ม. · ใช้จริง ${f2(L.W)}×${f2(L.D)} ม.`, {fs:10.5, c:'#55606e', a:'end', w:600}); }
+    g += `<rect x="${X(-0.2)}" y="${Yr(AD) - 12}" width="${(AW + 0.4)*s}" height="12" fill="${E.wall.c2}" stroke="${E.wall.c}"/>` + T(X(AW/2), Yr(AD) - 16, 'ผนังอาคาร', {fs:10.5, c:E.wall.c, w:700});
+    for (const r of L.P.clr) g += R(r[0], r[1] + oy, r[2], r[3], `url(#ht${u})`, E.clr.c, 'stroke-dasharray="4 3"') + T(X(r[0] + r[2]/2), Yr(r[1] + oy + r[3]/2) + 4, `ทางเดินหน้าเครื่อง ≥ ${f2(L.c.front)} ม.`, {fs:10, c:'#166534'});
+    for (const v of L.P.inv) g += R(v.x, v.y + oy, v.w, v.d, E.inv.c, '#4c2ab3', 'rx="2"') + T(X(v.x + v.w/2), Yr(v.y + oy + v.d/2) + 4, 'INV' + (L.n > 1 ? v.i : ''), {fs:Math.min(11, v.w*s/3.2), c:'#fff', w:700});
+    const b = L.P.box; g += R(b.x, b.y + oy, b.w, b.d, E.sbox.c, E.sbox.c, 'rx="2"') + T(X(b.x + b.w/2), Yr(b.y + oy) + 12, 'ตู้โซลาร์', {fs:9.5, c:E.sbox.c, w:700});
+    const ww = L.P.ww; if (ww.rx != null) g += R(ww.rx, L.D - ww.d + oy, Q().resWW.w, ww.d, E.ww.c2, E.ww.c);
+    g += dimH(X(0), X(L.W), Yr(oy) + 18, `${f2(L.W)} ม.`, false) + dimV(pad - 18, Yr(AD), Yr(oy), `${f2(L.D)} ม.`);
+    g += T(Wp - 6, Hp - 4, `ผังจุดติดตั้ง (มุมบน) · บ้านพักอาศัย · ${L.type === 'out' ? 'ผนังนอกบ้าน' : 'ในบ้าน/โรงรถ'}`, {fs:10.5, c:'#6b7785', a:'end'});
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${Wp.toFixed(1)} ${Hp.toFixed(1)}" width="100%" font-family="Sarabun, sans-serif">${g}</svg>`;
+  }
+  // บ้านพักอาศัย — รูปด้านผนัง
+  function elevRes(L, px){
+    const u = ++sid, E = EQ(), q = Q(), pad = 46, extW = L.ext ? 0.9 : 0, Hm = Math.max(L.needH + 0.4, L.AH > 0 ? L.AH + 0.2 : 0, 2.4);
+    const Wt = L.W + extW, s = Math.min((px - 2*pad)/Wt, 300/Hm), Wp = Wt*s + 2*pad, Hp = Hm*s + 2*pad + 10;
+    const X = x => pad + x*s, Z = z => pad + (Hm - z)*s;
+    const B = (x, z, w, h, fill, st, ex = '') => `<rect x="${X(x)}" y="${Z(z + h)}" width="${w*s}" height="${h*s}" fill="${fill}" stroke="${st}" ${ex}/>`;
+    let g = `<rect width="${Wp}" height="${Hp}" fill="#fff"/>` + B(0, 0, L.W, Hm - 0.1, E.wall.c2, E.wall.c) + `<path d="M${X(-0.3)} ${Z(0)}H${X(Wt + 0.1)}" stroke="#16202c" stroke-width="2"/>`;
+    if (L.type === 'out'){ const cz = L.top + L.c.top, o = q.canopyOver, x1 = Math.max(0, L.c.side - o), x2 = Math.min(L.W, L.P.box.x + L.P.box.w + o);
+      g += `<path d="M${X(x1)} ${Z(cz + 0.08)}L${X(x2)} ${Z(cz)}" stroke="${E.roof.c}" stroke-width="5"/>` + T(X((x1 + x2)/2), Z(cz + 0.08) - 6, 'กันสาด / ชายคา', {fs:10, c:'#4b5563'}); }
+    for (const v of L.P.inv){ g += `<rect x="${X(v.x)}" y="${Z(L.top + L.c.top)}" width="${v.w*s}" height="${L.c.top*s}" fill="${E.clr.c2}" fill-opacity=".45" stroke="${E.clr.c}" stroke-dasharray="3 2"/>`;
+      g += B(v.x, L.bottom, v.w, L.h, E.inv.c, '#4c2ab3', 'rx="3"') + T(X(v.x + v.w/2), Z(L.bottom + L.h/2) + 4, 'INV' + (L.n > 1 ? v.i : ''), {fs:Math.min(11, v.w*s/3.2), c:'#fff', w:700}); }
+    const b = L.P.box; g += B(b.x, b.z, b.w, b.h, E.sbox.c, E.sbox.c, 'rx="2"') + T(X(b.x + b.w/2), Z(b.z + b.h/2) + 4, 'SB', {fs:10, c:'#fff', w:700});
+    // รางวายเวย์ + สายลงราง
+    const ww = L.P.ww;
+    for (const v of L.P.inv) for (const f of [0.25, 0.5, 0.75]) g += `<path d="M${X(v.x + v.w*f)} ${Z(L.bottom)}V${Z(ww.z + ww.h)}" stroke="#1f2937" stroke-width="1.6"/>`;
+    g += `<path d="M${X(b.x + b.w/2)} ${Z(b.z)}V${Z(ww.z + ww.h)}" stroke="#1f2937" stroke-width="1.6"/>`;
+    g += B(ww.x, ww.z, ww.len, ww.h, E.ww.c2, E.ww.c);
+    if (ww.rx != null){ g += B(ww.rx, ww.z, Q().resWW.w, ww.rTop - ww.z, E.ww.c2, E.ww.c);
+      g += T(X(ww.rx + Q().resWW.w) + 9, Z((ww.z + ww.rTop)/2), L.ext ? 'ขึ้นฝ้า → กล่องที่ตู้เมน' : 'ขึ้นฝ้า → ตู้เมนบ้าน', {fs:9.5, c:'#334155', a:'middle', r:-90}); }
+    g += T(X(ww.x + ww.len/2), Z(ww.z) + 13, `รางวายเวย์ ${f2(ww.len)} ม.${ww.rx != null ? ` + แนวตั้ง ${f2(ww.rTop - ww.z)} ม.` : ''}`, {fs:9.5, c:E.ww.c, w:700});
+    g += `<path d="M${X(0)} ${Z(L.op)}H${X(L.W)}" stroke="#2563eb" stroke-width="1" stroke-dasharray="2 3"/>` + dimV(X(b.x + b.w + L.rW) + (L.riser ? 30 : 14), Z(L.op), Z(0), `ระดับใช้งาน ${f2(L.op)}`);
+    const v0 = L.P.inv[0];
+    if (v0){ g += dimV(X(v0.x) - 8, Z(L.bottom), Z(0), f2(L.bottom)) + dimV(X(v0.x) - 8, Z(L.top), Z(L.bottom), f2(L.h)) + T(X(v0.x + v0.w/2), Z(L.top + L.c.top/2) + 4, `≥${f2(L.c.top)}`, {fs:9.5, c:'#166534'});
+      if (L.P.inv.length > 1 || b) g += dimH(X(v0.x + v0.w), X(L.P.inv[1] ? L.P.inv[1].x : b.x), Z(L.top) - 6, f2(L.c.side), true); }
+    if (L.ext){ const ex = L.W + 0.35, [ew, eh] = L.ext; g += `<path d="M${X(L.W + 0.15)} ${Z(0)}V${Z(Hm - 0.3)}" stroke="#94a3b8" stroke-dasharray="2 4"/>`;
+      g += B(ex, 1.3, ew, eh, E.ext.c2, E.ext.c, 'rx="2"') + T(X(ex + ew/2), Z(1.3) + 13, 'กล่องเพิ่ม', {fs:9.5, c:E.ext.c, w:700}) + T(X(ex + ew/2), Z(1.3 + eh) - 5, 'ที่ตู้เมนบ้าน', {fs:9.5, c:E.ext.c, w:700}); }
+    if (L.AH > 0){ const ok = L.AH >= L.needH - 1e-6, col = ok ? '#166534' : '#dc2626';
+      g += `<path d="M${X(-0.3)} ${Z(L.AH)}H${X(L.W)}" stroke="${col}" stroke-width="1.5" stroke-dasharray="7 4"/>` + T(X(L.W), Z(L.AH) - 4, `ความสูงที่ใช้ได้ ${f2(L.AH)} ม.${ok ? '' : ' (ไม่พอ)'}`, {fs:10, c:col, a:'end', w:700}); }
+    g += dimH(X(0), X(L.W), Hp - 12, `${f2(L.W)} ม.`, true) + T(Wp - 6, 14, 'รูปด้านผนัง — อินเวอร์เตอร์และตู้โซลาร์วางข้างกัน', {fs:10.5, c:'#6b7785', a:'end'});
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${Wp.toFixed(1)} ${Hp.toFixed(1)}" width="100%" font-family="Sarabun, sans-serif">${g}</svg>`;
+  }
   function plan(L, px = 640){
     if (!L) return '';
+    if (L.cat === 'res') return planRes(L, px);
     const AW = Math.max(L.AW, L.W), AD = Math.max(L.AD, L.D), big = AW > L.W + 0.05 || AD > L.D + 0.05;
     const u = ++sid, E = EQ(), pad = 46, s = Math.min((px - 2*pad)/AW, 420/AD), Wp = AW*s + 2*pad, Hp = AD*s + 2*pad + 18;
     const X = x => pad + x*s, Y = y => pad + (AD - y)*s;            // y = 0 (ด้านประตู) อยู่ล่างภาพ, ห้องอยู่มุมซ้ายล่างของพื้นที่ว่าง
@@ -115,7 +306,9 @@ window.ROOM = (() => {
   /* ---------- รูปด้านหน้า (ด้าน A) ---------- */
   function elev(L, px = 640){
     if (!L) return '';
-    const u = ++sid, E = EQ(), q = {...Q(), frameH:L.frameH, roofLo:L.roofLo, roofHi:L.roofHi}, pad = 46, Hm = L.type === 'out' ? q.roofHi + 0.2 : Math.max(q.fenceH, q.frameH) + 0.3;
+    if (L.cat === 'res') return elevRes(L, px);
+    const u = ++sid, E = EQ(), q = {...Q(), frameH:L.frameH, roofLo:L.roofLo, roofHi:L.roofHi}, pad = 46,
+      Hm = Math.max(L.type === 'out' ? q.roofHi + 0.2 : Math.max(q.fenceH, q.frameH) + 0.3, L.AH > 0 ? L.AH + 0.2 : 0);
     const s = Math.min((px - 2*pad)/L.W, 300/Hm), Wp = L.W*s + 2*pad, Hp = Hm*s + 2*pad + 10;
     const X = x => pad + x*s, Z = z => pad + (Hm - z)*s;
     const B = (x, z, w, h, fill, st, ex = '') => `<rect x="${X(x)}" y="${Z(z + h)}" width="${w*s}" height="${h*s}" fill="${fill}" stroke="${st}" ${ex}/>`;
@@ -137,6 +330,8 @@ window.ROOM = (() => {
     const v0 = L.P.inv.find(v => v.face === 'A');
     if (v0){ g += dimV(X(v0.x) - 8, Z(L.bottom), Z(0), `${f2(L.bottom)}`) + dimV(X(v0.x) - 8, Z(L.top), Z(L.bottom), `${f2(L.h)}`);
       g += `<rect x="${X(v0.x)}" y="${Z(L.top + L.c.top)}" width="${v0.w*s}" height="${L.c.top*s}" fill="${E.clr.c2}" fill-opacity=".45" stroke="${E.clr.c}" stroke-dasharray="3 2"/>` + T(X(v0.x + v0.w/2), Z(L.top + L.c.top/2) + 4, `≥${f2(L.c.top)}`, {fs:9.5, c:'#166534'}); }
+    if (L.AH > 0){ const ok = L.AH >= (L.type === 'out' ? q.roofHi : Math.max(q.frameH, L.top + L.c.top)) - 1e-6, col = ok ? '#166534' : '#dc2626';
+      g += `<path d="M${X(-0.3)} ${Z(L.AH)}H${X(L.W + 0.3)}" stroke="${col}" stroke-width="1.5" stroke-dasharray="7 4"/>` + T(X(L.W + 0.3), Z(L.AH) - 4, `ความสูงที่ใช้ได้ ${f2(L.AH)} ม.${ok ? '' : ' (ไม่พอ)'}`, {fs:10, c:col, a:'end', w:700}); }
     g += dimH(X(0), X(L.W), Hp - 12, `${f2(L.W)} ม.`, true);
     g += T(Wp - 6, 14, `รูปด้านหน้า (ด้าน A)${L.mode === 2 ? ' — ด้าน B แขวนอีกฝั่งของโครง' : ''}`, {fs:10.5, c:'#6b7785', a:'end'});
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${Wp.toFixed(1)} ${Hp.toFixed(1)}" width="100%" font-family="Sarabun, sans-serif">${g}</svg>`;
@@ -168,5 +363,5 @@ window.ROOM = (() => {
       cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height); URL.revokeObjectURL(u); res(cv.toDataURL('image/jpeg', 0.82)); };
     im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('อ่านไฟล์ภาพไม่ได้')); }; im.src = u; });
 
-  return {layout, plan, elev, SLOTS, photos, shrink};
+  return {layout, assess, plan, elev, SLOTS, photos, shrink};
 })();

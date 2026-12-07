@@ -83,7 +83,31 @@ window.V3 = (() => {
     }
     // ห้องอินเวอร์เตอร์ (ผังจาก room.js) วางนอกมุมตะวันตกเฉียงใต้ของพื้นที่แรก
     roomC = null;
-    if (R.room){ const L = R.room, q = {...window.ROOM_SPEC, frameH:L.frameH, roofLo:L.roofLo, roofHi:L.roofHi}, p0 = R.areas[0].poly.reduce((b, p) => (p[0]+p[1] < b[0]+b[1] ? p : b));
+    if (R.room && R.room.cat === 'res'){ const L = R.room, p0 = R.areas[0].poly.reduce((b, p) => (p[0]+p[1] < b[0]+b[1] ? p : b));
+      // บ้านพักอาศัย: ผนัง (แนว x) อุปกรณ์ติดผนังหันออกทาง y = 0
+      const AW = Math.max(L.AW, L.W), AD = Math.max(L.AD, L.D), ox = p0[0] - 3 - AW, oy = p0[1] - 3 - AD, wy = AD;
+      const bx = (x, y, z, w, d, h, color, o = {}) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d),
+          o.op ? new THREE.MeshStandardMaterial({color, transparent:true, opacity:o.op, roughness:0.8, side:THREE.DoubleSide, depthWrite:false}) : matOf(color, o.metal ?? 0.3));
+        m.position.set(ox + x + w/2, z + h/2, -(oy + y + d/2)); m.castShadow = !o.op; m.receiveShadow = true; scene.add(m); return m; };
+      const tag = (txt, x, y, z, w, bg) => { const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128; const g = cv.getContext('2d');
+        g.fillStyle = bg; g.fillRect(0, 0, 256, 128); g.fillStyle = '#fff'; g.font = '700 60px Sarabun, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, 128, 68, 240);
+        const t = new THREE.CanvasTexture(cv), lw = Math.min(w*0.9, 0.5); t.encoding = THREE.sRGBEncoding;
+        const pl = new THREE.Mesh(new THREE.PlaneGeometry(lw, lw/2), new THREE.MeshBasicMaterial({map:t})); pl.position.set(ox + x, z, -(oy + y) + 0.006); scene.add(pl);
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:t, depthTest:false})); sp.scale.set(0.5, 0.25, 1); sp.renderOrder = 10; sp.position.set(ox + x, z + 0.55, -(oy + y)); scene.add(sp); };
+      bx(0, 0, 0, AW, AD, 0.02, 0xc3cad3, {op:0.6});
+      const wallH = Math.max(L.needH + 0.4, 2.6); bx(-0.3, wy, 0, AW + 0.6, 0.2, wallH, EQ.wall.c2);
+      const oyE = AD - L.D;
+      for (const v of L.P.inv){ bx(v.x, v.y + oyE, L.bottom, v.w, v.d, L.h, EQ.inv.c, {metal:0.2}); tag('INV' + (L.n > 1 ? v.i : ''), v.x + v.w/2, v.y + oyE, L.bottom + L.h*0.55, v.w, '#4c2ab3'); }
+      const b = L.P.box; bx(b.x, b.y + oyE, b.z, b.w, b.d, b.h, EQ.sbox.c); tag('SB', b.x + b.w/2, b.y + oyE, b.z + b.h*0.6, b.w, EQ.sbox.c);
+      for (const c of L.P.clr) bx(c[0], c[1] + oyE, 0.03, c[2], c[3], 0.01, EQ.clr.c, {op:0.35});
+      const ww = L.P.ww, WWs = window.ROOM_SPEC.resWW;               // รางวายเวย์ใต้อุปกรณ์ + แนวตั้งขึ้นฝ้า
+      bx(ww.x, AD - ww.d, ww.z, ww.len, ww.d, ww.h, EQ.ww.c, {metal:0.5});
+      if (ww.rx != null) bx(ww.rx, AD - ww.d, ww.z, WWs.w, ww.d, ww.rTop - ww.z, EQ.ww.c, {metal:0.5});
+      if (L.type === 'out'){ const o = window.ROOM_SPEC.canopyOver, x1 = Math.max(-0.2, L.c.side - o), x2 = b.x + b.w + o, dd = Math.max(L.d, b.d) + o;
+        bx(x1, wy - dd, L.top + L.c.top, x2 - x1, dd, 0.04, EQ.roof.c2, {metal:0.4}); }
+      roomC = {x:ox + AW/2, z:-(oy + AD/2), s:Math.max(AW, 3)};
+    }
+    else if (R.room){ const L = R.room, q = {...window.ROOM_SPEC, frameH:L.frameH, roofLo:L.roofLo, roofHi:L.roofHi}, p0 = R.areas[0].poly.reduce((b, p) => (p[0]+p[1] < b[0]+b[1] ? p : b));
       const AW = Math.max(L.AW, L.W), AD = Math.max(L.AD, L.D), ox = p0[0] - 3 - AW, oy = p0[1] - 3 - AD, base = L.type === 'out' ? 0.1 : 0.02;
       const bx = (x, y, z, w, d, h, color, o = {}) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d),
           o.op ? new THREE.MeshStandardMaterial({color, transparent:true, opacity:o.op, roughness:0.8, side:THREE.DoubleSide, depthWrite:false}) : matOf(color, o.metal ?? 0.3));
@@ -149,13 +173,13 @@ window.V3 = (() => {
     if (!ok()){ msg.textContent = 'โหลดไลบรารี 3D ไม่ได้ (ต้องต่ออินเทอร์เน็ต)'; return; }
     if (!R || !R.areas || !R.areas.length){ msg.style.display = ''; if (rnd) rnd.domElement.style.display = 'none'; return; }
     msg.style.display = 'none'; if (!rnd) init(); rnd.domElement.style.display = '';
-    const k = JSON.stringify([S.areas, S.cfg, R.N, S.room]); if (k !== key){ key = k; build(R, S); }
+    const k = JSON.stringify([S.areas, S.cfg, R.N, S.room, S.cat]); if (k !== key){ key = k; build(R, S); }
     resize();
   }
   async function snap(R, S){
     if (!ok() || !R || !R.areas.length) return null;
     if (!rnd) init();
-    const k = JSON.stringify([S.areas, S.cfg, R.N, S.room]); if (k !== key){ key = k; build(R, S); }
+    const k = JSON.stringify([S.areas, S.cfg, R.N, S.room, S.cat]); if (k !== key){ key = k; build(R, S); }
     await Promise.race([satP, new Promise(r => setTimeout(r, 8000))]);
     const w = 1600, h = 900; rnd.setSize(w, h, false); cam.aspect = w/h; cam.updateProjectionMatrix(); rnd.render(scene, cam);
     const u = rnd.domElement.toDataURL('image/jpeg', 0.9); resize(); return u;

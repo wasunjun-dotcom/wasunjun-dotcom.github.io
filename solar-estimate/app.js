@@ -278,8 +278,11 @@ function calc(){
     if (!s.iscOk) out.warn.push(`กระแสต่อ MPPT ${fmt(s.perMppt*mod.isc,1)} A เกินพิกัด ${s.iv.isc} A — ตรวจสอบรุ่นอินเวอร์เตอร์`);
     if (s.ratio > 1.35) out.warn.push(`DC/AC = ${fmt(s.ratio,2)} สูง อาจเกิด clipping`); }
   if (c.limit > 0 && mods.length*mod.wp/1000 > c.limit) out.warn.push(`จำกัดกำลังที่ ${fmt(c.limit,2)} kWp (พื้นที่วางได้ ${fmt(mods.length*mod.wp/1000,2)} kWp)`);
-  out.room = out.sys && window.ROOM ? ROOM.layout(out.sys, S.room || {}) : null;
+  const rmC = {...(S.room || {}), cat:S.cat === 'res' ? 'res' : 'ci'};
+  out.room = out.sys && window.ROOM ? ROOM.layout(out.sys, rmC) : null;
+  out.roomA = out.room ? ROOM.assess(out.room, out.sys, rmC) : null;
   if (out.room && !out.room.fit) out.warn.push('ห้องอินเวอร์เตอร์: ' + out.room.msgs[0]);
+  else if (out.roomA && !out.roomA.hOK) out.warn.push('ห้องอินเวอร์เตอร์: ' + out.roomA.lim.at(-1));
   out.boq = makeBoq(out);
   return out;
 }
@@ -432,7 +435,17 @@ function makeBoq(o){
     sec.push(SW);
   }
   const RM = o.room;
-  if (RM){ const SR = {t:'ห้องอินเวอร์เตอร์', items:[]}, q = RM.qty, RQ = window.ROOM_SPEC;
+  if (RM && RM.cat === 'res'){ const SR = {t:'จุดติดตั้งอินเวอร์เตอร์ (บ้านพักอาศัย)', items:[]}, b = RM.box, big = b.k === '40x60';
+    add(SR, 'rhw', 'ขายึดอินเวอร์เตอร์ติดผนัง + พุก/น็อต', 'ติดตั้งตามระยะใน Installation manual', RM.n, 'ชุด');
+    add(SR, big ? 'rbox40' : 'rbox30', `ตู้โซลาร์กันน้ำ IP65 ขนาด ${b.k.replace('x', '×')}×20 ซม.`, 'ติดข้างอินเวอร์เตอร์ · รางปีกนก (เบรกเกอร์ AC/กันฟ้าผ่าอยู่ในหมวด AC)', 1, 'ตู้');
+    if (RM.far) add(SR, 'rext', 'กล่องเบรกเกอร์ 20×30×20 ซม. ที่ตู้เมนบ้าน', 'จุดตัดต่อเมื่ออินเวอร์เตอร์อยู่ไกลจากตู้เมน', 1, 'ใบ');
+    { const q = RM.qty, wl = Math.ceil((q.wwH + q.wwV) * 10) / 10, seg = Math.ceil(q.wwH / 2.4) + (q.wwV ? Math.ceil(q.wwV / 2.4) : 0);
+      add(SR, 'rww', window.ROOM_SPEC.resWW.name, `แนวนอนใต้อุปกรณ์ ${q.wwH.toFixed(2)} ม.${q.wwV ? ` + แนวตั้งขึ้นฝ้า ${q.wwV.toFixed(2)} ม.` : ''} (ท่อนละ 2.4 ม.)`, wl, 'ม.');
+      add(SR, 'rwwf', 'ข้องอ/ฝาปิดปลาย/ข้อต่อรางวายเวย์', 'ฝาปิดปลาย 2 + ข้องอขึ้นฝ้า + ข้อต่อท่อน', 2 + (q.wwV ? 1 : 0) + Math.max(0, seg - (q.wwV ? 2 : 1)), 'ชิ้น', 'ประมาณการ'); }
+    add(SR, 'rwall', 'พุก/ท่อร้อยสาย/ข้อต่อเข้าตู้', 'ต่อจุดอุปกรณ์บนผนัง', RM.n + 1 + (RM.far ? 1 : 0), 'จุด', 'ประมาณการ');
+    if (RM.type === 'out') add(SR, 'rcan', 'กันสาดเหนืออินเวอร์เตอร์และตู้โซลาร์', `ยื่นเลยอุปกรณ์ ${window.ROOM_SPEC.canopyOver} ม. (ตัดออกถ้าติดใต้ชายคาเดิม)`, RM.qty.canopy, 'ตร.ม.', 'ประมาณการ');
+    sec.push(SR); }
+  else if (RM){ const SR = {t:'ห้องอินเวอร์เตอร์', items:[]}, q = RM.qty, RQ = window.ROOM_SPEC;
     add(SR, 'rcch', 'โครงเหล็กรางน้ำ C 100×50×20×2.3 มม. แขวนอินเวอร์เตอร์', `${RM.mode === 2 ? `2 ด้านหลังชนกัน (${RQ.railsPerFace*2} ราง)` : `ด้านเดียว (${RQ.railsPerFace} ราง)`} ยาว ${fmt(q.frameLen,1)} ม. · เสา ${q.posts} ต้น สูง ${RM.frameH} ม. · ทาสีกันสนิม`, q.cch, 'ม.', 'ประมาณการ');
     add(SR, 'rbase', 'เพลทฐานเสาโครง + พุกเคมี', '', q.bases, 'จุด');
     add(SR, 'rhw', 'ขายึดอินเวอร์เตอร์ + น็อต', `ติดตั้งตามระยะใน Installation manual`, RM.n, 'ชุด');
@@ -542,6 +555,7 @@ map.on('move', () => { if (drawing && drawOpt.aim) renderPrev(); });
 function finishDraw(){
   if (!drawing || drawing.pts.length < 3){ toast('ต้องมีอย่างน้อย 3 จุด'); return; }
   const a = newArea(drawing.kind, drawing.pts); S.areas.push(a); selId = a.id; endDraw(); compute(); renderForms();
+  if (a.kind === 'pv' && !S.cat) setTimeout(askCat, 400);
   toast(a.kind === 'pv' ? 'เพิ่มพื้นที่แล้ว — ลากจุดขาวเพื่อปรับ, ตั้งค่าในแท็บ 2' : 'เพิ่มสิ่งกีดขวางแล้ว');
 }
 function newArea(kind, pts){
@@ -624,6 +638,7 @@ const num = (p, v, lab, step='any', extra='') => `<label class="f">${lab}<input 
 const sel = (p, v, lab, opts) => `<label class="f">${lab}<select data-p="${p}">${opts.map(([k, t]) => `<option value="${esc(k)}" ${String(k) === String(v) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
 function renderForms(){
   $('#pname').textContent = S.name + (S.customer ? ' · ' + S.customer : '');
+  $('#catSel').innerHTML = `<b class="cat-h">ประเภทโครงการ</b>${catHtml()}`;
   const L = id => R?.areas.find(x => x.a.id === id);
   $('#areas').innerHTML = S.areas.length ? S.areas.map(a => {
     const lay = L(a.id), cls = `card area ${a.kind === 'ex' ? 'ex' : ''} ${a.id === selId ? 'sel' : ''}`;
@@ -720,9 +735,37 @@ document.addEventListener('click', e => {
 /* ---------- ห้องอินเวอร์เตอร์ ---------- */
 let photoCache = {}, photoPid = null, photoSlot = null;
 async function loadPhotos(){ if (photoPid !== S.id){ photoPid = S.id; photoCache = window.ROOM ? await ROOM.photos.all(S.id) : {}; } return photoCache; }
-const roomKeys = L => ['frame','inv','mdb','logger','svc','rtray','clr','fence', ...(L?.type === 'out' ? ['roof'] : [])];
+const roomKeys = L => L?.cat === 'res' ? ['wall','inv','sbox','ww', ...(L.far ? ['ext'] : []), 'clr']
+  : ['frame','inv','mdb','logger','svc','rtray','clr','fence', ...(L?.type === 'out' ? ['roof'] : [])];
 const mm = v => Math.round(v*1000);
+// ประเภทโครงการ: บ้านพักอาศัย (อินเวอร์เตอร์ + ตู้โซลาร์ติดผนัง) / C&I โรงงาน-อาคาร (ห้องอินเวอร์เตอร์ MDB + SmartLogger)
+const CAT_ICON = {
+  res:`<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 23L24 8l18 15" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/><path d="M11 20v20h26V20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round"/><rect x="20" y="28" width="8" height="12" fill="currentColor"/><path d="M14 17l9-7 9 7" fill="#f6b73c" stroke="#b7791f" stroke-width="1.2"/></svg>`,
+  ci:`<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M5 41V22l10 6v-6l10 6v-6l10 6V9h8v32z" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round"/><path d="M11 34h4M20 34h4M29 34h4" stroke="currentColor" stroke-width="3"/><path d="M35 9l4-4h4l-4 4" fill="#f6b73c" stroke="#b7791f" stroke-width="1.2"/></svg>`};
+function catHtml(){ const c = S.cat;
+  return `<div class="cat" role="group" aria-label="ประเภทโครงการ">
+    <button data-cat="res" class="${c === 'res' ? 'on' : ''}" aria-pressed="${c === 'res'}">${CAT_ICON.res}<b>บ้านพักอาศัย</b><small>Residential · อินเวอร์เตอร์ + ตู้โซลาร์ติดผนัง</small></button>
+    <button data-cat="ci" class="${c === 'ci' ? 'on' : ''}" aria-pressed="${c === 'ci'}">${CAT_ICON.ci}<b>โรงงาน / อาคาร</b><small>C&amp;I · ห้องอินเวอร์เตอร์ MDB + SmartLogger</small></button></div>
+    ${c ? '' : '<p class="note catask">เลือกประเภทโครงการก่อน — ใช้กำหนดรูปแบบการวางอินเวอร์เตอร์ (ตอนนี้คิดแบบโรงงาน)</p>'}`; }
+function askCat(){ openDlg(`<h3 style="margin-top:0">โครงการนี้เป็นประเภทไหน?</h3>${catHtml()}<p class="note">เปลี่ยนภายหลังได้ที่แท็บ 2 หรือแท็บ 4</p>`); }
+document.addEventListener('click', e => { const b = e.target.closest('[data-cat]'); if (!b) return;
+  S.cat = b.dataset.cat; b.closest('dialog')?.close(); compute(); renderForms(); renderRoom();
+  toast(S.cat === 'res' ? 'บ้านพักอาศัย — อินเวอร์เตอร์ + ตู้โซลาร์ติดผนัง' : 'โรงงาน/อาคาร — ห้องอินเวอร์เตอร์'); });
+const isRes = () => S.cat === 'res';
+function roomInfoRes(L){
+  const c = L.c, rq = L.req;
+  return `<dl class="kv">
+    <dt>อินเวอร์เตอร์</dt><dd>${esc(L.iv.name)} × ${L.n} (ขนาด ${mm(L.w)}×${mm(L.h)}×${mm(L.d)} มม.) ติดผนัง</dd>
+    <dt>ตู้โซลาร์</dt><dd>${L.box.k.replace('x', '×')}×20 ซม. วางข้างอินเวอร์เตอร์ (เบรกเกอร์ AC + กันฟ้าผ่า)</dd>
+    <dt>ตู้เมนบ้าน</dt><dd>${L.far ? 'อยู่ไกล → เพิ่มกล่องเบรกเกอร์ 20×30×20 ซม. ที่ตู้เมน' : 'อยู่ใกล้ — ต่อสาย AC เข้าตู้เมนโดยตรง'}</dd>
+    <dt>ใช้ผนัง</dt><dd>ยาว ${fmt(L.W,2)} ม. · หน้าผนังว่าง ${fmt(L.D,2)} ม. (เล็กที่สุดตามระยะขั้นต่ำ)${L.auto ? ' · ใส่ขนาดผนังจริงเพื่อตรวจ' : ` · ที่มี ${fmt(L.AW,2)} × ${fmt(L.AD,2)} ม.`}</dd>
+    <dt>ความสูง</dt><dd>ระดับใช้งาน ${fmt(L.op,2)} ม. (กึ่งกลางตู้โซลาร์/อินเวอร์เตอร์) · ขอบล่างเครื่อง ${fmt(L.bottom,2)} ม. · ขอบบนอุปกรณ์ ${fmt(Math.max(L.top, L.boxTop),2)} ม. · ผนังต้องโล่งถึง ${fmt(rq.H,2)} ม.
+      <br><small>ด้ามเบรกเกอร์สูงไม่เกิน 2.0 ม. (NEC 404.8(A)) · คู่มือผู้ผลิต: ห้ามติดในที่เด็กเอื้อมถึง · ที่ว่างหน้าตู้ ≥ 0.9 ม. (NEC 110.26)</small></dd>
+    <dt>ระยะตามคู่มือ</dt><dd>ข้าง ${mm(c.side)} · บน ${mm(c.top)} · ล่าง ${mm(c.bottom)} · หน้า ${mm(c.front)} มม.<br><small>${esc(c.src)}</small></dd>
+    <dt>ตำแหน่ง</dt><dd>${L.type === 'out' ? 'ผนังนอกบ้าน — ติดใต้ชายคาหรือทำกันสาด' : 'ในบ้าน / โรงรถ — อากาศถ่ายเทได้'}</dd></dl>`;
+}
 function roomInfo(L){
+  if (L.cat === 'res') return roomInfoRes(L);
   const c = L.c, rq = L.req;
   return `<dl class="kv">
     <dt>อินเวอร์เตอร์</dt><dd>${esc(L.iv.name)} × ${L.n} (ขนาด ${mm(L.w)}×${mm(L.h)}×${mm(L.d)} มม.)</dd>
@@ -733,19 +776,65 @@ function roomInfo(L){
     <dt>ระยะตามคู่มือ</dt><dd>ข้าง ${mm(c.side)} · บน ${mm(c.top)} · ล่าง ${mm(c.bottom)} · หน้า ${mm(c.front)} · หลังชนกัน ${mm(c.b2b)} มม.<br><small>${esc(c.src)}</small></dd>
     <dt>ตู้</dt><dd>MDB ${mm(L.mdb.w)}×${mm(L.mdb.h)}×${mm(L.mdb.d)} มม. (กระแสรวม ≈ ${fmt(L.It)} A) · SmartLogger · ตู้ไฟเซอร์วิส</dd>
     <dt>ห้อง</dt><dd>${L.type === 'out' ? 'นอกอาคาร: รั้วเชนลิงก์ + ประตู + หลังคาเมทัลชีทเพิงหมาแหงน + พื้นคอนกรีต' : 'ในอาคาร: รั้วเชนลิงก์ + ประตู ไม่มีหลังคา'}</dd>
-  </dl>${L.msgs.map(m => `<div class="warn ${L.fit ? '' : 'err'}">${esc(m)}</div>`).join('')}`;
+  </dl>${L.fit ? L.msgs.map(m => `<div class="warn">${esc(m)}</div>`).join('') : ''}`;
 }
+// สรุปผลพื้นที่ห้องอินเวอร์เตอร์ (การ์ดในแท็บ / รายงาน PDF / ข้อความส่งลูกค้าทาง LINE)
+const RA_HEAD = {ok:['ok','✅ พื้นที่เพียงพอ'], no:['no','❌ พื้นที่ไม่พอสำหรับห้องอินเวอร์เตอร์'], auto:['auto','ℹ️ ยังไม่ได้ใส่ขนาดพื้นที่จริง — ขนาดขั้นต่ำที่ต้องเตรียม']};
+const RA_HEAD_RES = {ok:['ok','✅ ผนังเพียงพอสำหรับอินเวอร์เตอร์ + ตู้โซลาร์'], no:['no','❌ ผนัง/พื้นที่ไม่พอสำหรับติดอินเวอร์เตอร์'], auto:['auto','ℹ️ ยังไม่ได้ใส่ขนาดผนังจริง — ขนาดขั้นต่ำที่ต้องเตรียม']};
+const raHead = (A, L) => (L.cat === 'res' ? RA_HEAD_RES : RA_HEAD)[A.status];
+const roomWord = L => L.cat === 'res' ? 'จุดติดตั้งอินเวอร์เตอร์ (บ้านพักอาศัย)' : 'ห้องอินเวอร์เตอร์';
+function roomSumHtml(A, L, nPh = 0){
+  if (!A) return '';
+  const [cls, head] = raHead(A, L), li = a => a.map(s => `<li>${esc(s)}</li>`).join('');
+  const sub = A.status === 'ok' ? (L.cat === 'res' ? `ใช้ผนัง ${fmt(L.W,2)} ม. หน้าว่าง ${fmt(L.D,2)} ม. จากที่มี ${fmt(A.AW,2)} × ${fmt(A.AD,2)} ม. — ติดครบ ${A.n} เครื่อง + ตู้โซลาร์`
+      : `ใช้ ${fmt(L.W,1)} × ${fmt(L.D,1)} ม. จากพื้นที่ ${fmt(A.AW,1)} × ${fmt(A.AD,1)} ม. — วางครบ ${A.n} เครื่อง (${L.mode === 2 ? '2 ด้านหลังชนกัน' : 'ด้านเดียว'})`)
+    : A.status === 'no' ? `พื้นที่ที่มี ${fmt(A.AW,1)} × ${fmt(A.AD,1)} ม.${A.AH ? ` สูง ${fmt(A.AH,2)} ม.` : ''} · วางได้ ${A.placed}/${A.n} เครื่อง` : '';
+  return `<div class="rsum ${cls}"><h3>${head}</h3>${sub ? `<p class="rsub">${esc(sub)}</p>` : ''}
+    ${A.lim.length ? `<h4>ข้อจำกัดของพื้นที่</h4><ul>${li(A.lim)}</ul>` : ''}
+    <h4>${A.status === 'no' ? 'ต้องการอย่างน้อย' : 'ขนาดขั้นต่ำตามคู่มือ'}</h4><ul>${li(A.need)}</ul>
+    ${A.sol.length ? `<h4>ทางเลือกสำหรับลูกค้า</h4><ol>${A.sol.map(s => `<li><b>${esc(s.t)}</b> — ${esc(s.d)}</li>`).join('')}</ol>` : ''}
+    ${A.status === 'no' ? `<p class="note">${esc(A.note)}</p>` : ''}
+    <p class="note">คำนวณจากขนาดที่วัดและใส่ไว้ · ระยะตาม ${esc(L.c.src)}${nPh ? ` · ภาพหน้างาน ${nPh} ภาพแนบในรายงาน PDF` : ''}</p>
+    <p class="tools wrap rs-act"><button data-rs="copy">คัดลอกสรุป</button>${navigator.share ? '<button data-rs="share">แชร์ (LINE ฯลฯ)</button>' : ''}</p></div>`;
+}
+function roomSumText(A, L, nPh = 0){
+  if (!A) return '';
+  const o = [`สรุปพื้นที่${roomWord(L)} — ${S.name || ''}${S.customer ? ' (' + S.customer + ')' : ''}`, raHead(A, L)[1],
+    L.cat === 'res' ? `อินเวอร์เตอร์ ${L.iv.name} × ${L.n} + ตู้โซลาร์ ${L.box.k.replace('x', '×')}×20 ซม.${L.far ? ' + กล่องเบรกเกอร์ที่ตู้เมน' : ''} · ${L.type === 'out' ? 'ผนังนอกบ้าน' : 'ในบ้าน/โรงรถ'}`
+      : `อินเวอร์เตอร์ ${L.iv.name} × ${L.n} · ${L.type === 'out' ? 'นอกอาคาร (มีหลังคา)' : 'ในอาคาร (ไม่มีหลังคา)'}`];
+  if (A.measured) o.push(`พื้นที่ที่มี ${fmt(A.AW,1)} × ${fmt(A.AD,1)} ม.${A.AH ? ` สูง ${fmt(A.AH,2)} ม.` : ''} · วางได้ ${A.placed}/${A.n} เครื่อง`);
+  if (A.lim.length) o.push('', 'ข้อจำกัด:', ...A.lim.map(s => '• ' + s));
+  o.push('', A.status === 'no' ? 'ต้องการอย่างน้อย:' : 'ขนาดขั้นต่ำ:', ...A.need.map(s => '• ' + s));
+  if (A.sol.length) o.push('', 'ทางเลือก:', ...A.sol.map((s, i) => `${i + 1}. ${s.t} — ${s.d}`), '', 'หมายเหตุ: ' + A.note);
+  if (nPh) o.push(`ภาพหน้างาน ${nPh} ภาพ (ในรายงาน PDF)`);
+  return o.join('\n');
+}
+document.addEventListener('click', async e => { const b = e.target.closest('[data-rs]'); if (!b || !R?.roomA) return;
+  const ph = await loadPhotos(), txt = roomSumText(R.roomA, R.room, Object.keys(ph).length);
+  if (b.dataset.rs === 'share'){ try { await navigator.share({title:'สรุปพื้นที่' + roomWord(R.room), text:txt}); } catch(err) {} return; }
+  try { await navigator.clipboard.writeText(txt); toast('คัดลอกสรุปแล้ว — วางใน LINE/อีเมลได้เลย'); }
+  catch(err){ openDlg(`<h3 style="margin-top:0">สรุป (กดค้างเพื่อคัดลอก)</h3><textarea style="width:100%;height:50vh">${esc(txt)}</textarea><p><button onclick="this.closest('dialog').close()">ปิด</button></p>`); }
+});
 async function renderRoom(){
   const L = R?.room, rm = S.room || {}, ph = await loadPhotos();
-  const ty = rm.type === 'in' ? 'in' : 'out';
-  $('#roomHead').innerHTML = `<div class="seg" role="group" aria-label="ตำแหน่งห้องอินเวอร์เตอร์">
-      <button data-rtype="out" class="${ty === 'out' ? 'on' : ''}" aria-pressed="${ty === 'out'}"><b>Outdoor · นอกอาคาร</b><small>รั้วเชนลิงก์ + หลังคาเมทัลชีทเพิงหมาแหงน</small></button>
-      <button data-rtype="in" class="${ty === 'in' ? 'on' : ''}" aria-pressed="${ty === 'in'}"><b>Indoor · ในอาคาร</b><small>รั้วเชนลิงก์มีประตู ไม่มีหลังคา</small></button></div>
+  const ty = rm.type === 'in' ? 'in' : 'out', res = isRes();
+  $('#roomTitle').textContent = res ? 'จุดติดตั้งอินเวอร์เตอร์ (บ้านพักอาศัย)' : 'ห้องอินเวอร์เตอร์';
+  const nt = $('#roomNote'); nt.dataset.ci ??= nt.innerHTML;
+  nt.innerHTML = res ? 'บ้านพักอาศัย: อินเวอร์เตอร์ติดผนัง + ตู้โซลาร์วางข้างกัน (ไม่มีห้อง/รั้ว/MDB/SmartLogger) ระยะว่างรอบเครื่องตาม Installation manual ถ้าจุดติดตั้งไกลจากตู้เมนบ้านให้เลือก "ไกล" เพื่อเพิ่มกล่องเบรกเกอร์ที่ตู้เมน ภาพ 3D ดูได้ในแท็บ 3 (ปุ่ม "ห้อง INV")' : nt.dataset.ci;
+  $('#roomHead').innerHTML = `${catHtml()}<div class="seg" role="group" aria-label="ตำแหน่งติดตั้งอินเวอร์เตอร์">
+      <button data-rtype="out" class="${ty === 'out' ? 'on' : ''}" aria-pressed="${ty === 'out'}"><b>Outdoor · ${res ? 'ผนังนอกบ้าน' : 'นอกอาคาร'}</b><small>${res ? 'ใต้ชายคา / ทำกันสาด' : 'รั้วเชนลิงก์ + หลังคาเมทัลชีทเพิงหมาแหงน'}</small></button>
+      <button data-rtype="in" class="${ty === 'in' ? 'on' : ''}" aria-pressed="${ty === 'in'}"><b>Indoor · ${res ? 'ในบ้าน / โรงรถ' : 'ในอาคาร'}</b><small>${res ? 'ผนังในร่ม อากาศถ่ายเทได้' : 'รั้วเชนลิงก์มีประตู ไม่มีหลังคา'}</small></button></div>
     <div class="grid">
-    ${num('room.W', rm.W || 0, 'ความยาวพื้นที่ว่าง (ม.) · 0 = ให้แอปเสนอ', '0.1', 'min="0"')}
-    ${num('room.D', rm.D || 0, 'ความลึกพื้นที่ว่าง (ม.) · 0 = ให้แอปเสนอ', '0.1', 'min="0"')}</div>
-    ${L ? roomInfo(L) : '<p class="note">ยังไม่มีอินเวอร์เตอร์ — ขีดพื้นที่และออกแบบระบบในแท็บ 1–2 ก่อน</p>'}`;
-  const S2 = ROOM.SLOTS, req = S2.filter(s => s.req), have = k => !!ph[k];
+    ${num('room.W', rm.W || 0, res ? 'ความยาวผนังที่ว่าง (ม.) · 0 = ให้แอปเสนอ' : 'ความยาวพื้นที่ว่าง (ม.) · 0 = ให้แอปเสนอ', '0.1', 'min="0"')}
+    ${num('room.D', rm.D || 0, res ? 'ระยะว่างหน้าผนัง (ม.) · 0 = ให้แอปเสนอ' : 'ความลึกพื้นที่ว่าง (ม.) · 0 = ให้แอปเสนอ', '0.1', 'min="0"')}
+    ${num('room.H', rm.H || 0, res ? 'ความสูงผนังที่ใช้ได้ (ม.) · 0 = ไม่จำกัด' : 'ความสูงที่ใช้ได้ (ม.) · 0 = ไม่จำกัด (ใต้คาน/ชายคา)', '0.1', 'min="0"')}
+    ${res ? sel('room.box', rm.box || '30x40', 'ขนาดตู้โซลาร์ (ลึก 20 ซม.)', [['30x40','30 × 40 ซม.'],['40x60','40 × 60 ซม.']])
+      + sel('room.far', rm.far || '0', 'ระยะถึงตู้เมนบ้าน', [['0','ใกล้ — ต่อเข้าตู้เมนโดยตรง'],['1','ไกล — เพิ่มกล่อง 20×30×20 ซม. ที่ตู้เมน']])
+      + sel('room.hop', rm.hop || '1.6', 'ระดับใช้งาน (กึ่งกลางตู้/เครื่อง จากพื้น)', [['1.5','1.50 ม. — ผนังเตี้ย (ควรล็อกฝาตู้)'],['1.6','1.60 ม. — ผู้ใหญ่สูง 160 ซม. ใช้งานสะดวก (แนะนำ)'],['1.7','1.70 ม. — พ้นมือเด็กมากขึ้น'],['1.8','1.80 ม. — สูงสุดที่ยังใช้งานสะดวก']])
+      + sel('room.riser', rm.riser || '1', 'รางวายเวย์แนวตั้ง', [['1','ขึ้นฝ้าข้างตู้โซลาร์ (+15 ซม.)'],['0','ไม่มี — เดินสายออกปลายรางแนวนอน']]) : ''}</div>
+    ${L ? roomSumHtml(R.roomA, L, Object.keys(ph).length) + roomInfo(L) : '<p class="note">ยังไม่มีอินเวอร์เตอร์ — ขีดพื้นที่และออกแบบระบบในแท็บ 1–2 ก่อน</p>'}`;
+  const RES_T = {site:['ผนังที่จะติดอินเวอร์เตอร์', 'ถ่ายเต็มผนัง เห็นพื้นด้านหน้าและชายคา (ยืนห่าง 3–4 ม.)'], mdb:['ตู้เมนบ้าน (ตู้ Consumer unit)', 'เปิดฝาตู้ เห็นเมนเบรกเกอร์และช่องว่างในตู้']};
+  const S2 = ROOM.SLOTS.map(s => res && RES_T[s.k] ? {...s, t:RES_T[s.k][0], h:RES_T[s.k][1]} : s), req = S2.filter(s => s.req), have = k => !!ph[k];
   const slot = s => `<figure class="ph ${s.req ? 'req' : ''} ${have(s.k) ? 'has' : ''}">
     <button class="thumb" data-ph="${s.k}" data-pa="${have(s.k) ? 'view' : 'pick'}" aria-label="${esc(s.t)}">${have(s.k) ? `<img src="${ph[s.k]}" alt="">` : '<span>+ เพิ่มภาพ</span>'}</button>
     <figcaption><b>${esc(s.t)}</b>${s.req ? ' <em>แนะนำ</em>' : ''}${s.h ? `<small>${esc(s.h)}</small>` : ''}
@@ -908,7 +997,7 @@ $('#report').onclick = async () => {
   toast('กำลังสร้างรายงาน…');
   const img2 = await layoutImage(), img3 = window.V3 ? await V3.snap(R, S) : null, ph = await loadPhotos();
   const RMr = R.room, phs = window.ROOM ? ROOM.SLOTS.filter(s => ph[s.k]) : [];
-  const roomHtml = RMr ? `<h2 class="pg">ห้องอินเวอร์เตอร์</h2><div class="rp-room">${roomInfo(RMr)}</div>
+  const roomHtml = RMr ? `<h2 class="pg">${roomWord(RMr)}</h2><div class="rp-room">${roomSumHtml(R.roomA, RMr, phs.length)}${roomInfo(RMr)}</div>
     <div class="rp-svg">${ROOM.plan(RMr, 700)}</div><div class="rp-legend">${legendHtml(roomKeys(RMr))}</div><div class="rp-svg">${ROOM.elev(RMr, 700)}</div>
     ${phs.length ? `<h2 class="pg">ภาพหน้างาน</h2><div class="rp-photos">${phs.map(s => `<figure><img src="${ph[s.k]}" alt=""><figcaption>${esc(s.t)}</figcaption></figure>`).join('')}</div>` : ''}` : '';
   const r = R, sys = r.sys, mod = getMod(), rows = boqRows(); let i = 0;
