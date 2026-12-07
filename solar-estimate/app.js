@@ -683,16 +683,26 @@ function addPt(ll){ if (!drawing) return;
 // เพิ่มอาคาร = ขั้น 1 ขีดสันหลังคา (2 จุด, ข้ามได้ถ้าดาดฟ้า/ไม่มีสัน) → ขั้น 2 แตะมุมหลังคา
 let pendRidge = null, ridgeFor = null;
 const RIDGE_C = '#b45309';
-function startBuilding(){ pendRidge = null; ridgeFor = null; startDraw('ridge'); }
+// "+ อาคาร": ถามก่อนว่ามีสันไหม — กันสับสนว่า 2 จุดแรกคือสันหลังคา ไม่ใช่มุมหลังคา
+function startBuilding(){ pendRidge = null; ridgeFor = null; if (drawing) endDraw();
+  openDlg(`<h3 style="margin-top:0">หลังคาอาคารนี้แบบไหน?</h3><div class="rfx">
+    <button data-bk="ridge">🏠 มีสันหลังคา (จั่ว / ปั้นหยา / เมทัลชีท)<small>ขั้น 1: แตะ 2 จุด ปลายสันหัว-ท้าย (เส้นสีน้ำตาล) → ขั้น 2: แตะมุมหลังคาทีละมุม</small></button>
+    <button data-bk="flat">⬜ ไม่มีสัน / ดาดฟ้า / พื้นดิน<small>แตะมุมหลังคาหรือพื้นที่ทีละมุมได้เลย</small></button>
+    <button data-bk="later">↪ แตะมุมหลังคาก่อน ขีดสันทีหลัง<small>ขีดสันได้ภายหลังที่แท็บ 2 ปุ่ม "✏️ ขีดสันหลังคา"</small></button></div>
+    <p><button onclick="this.closest('dialog').close()">ยกเลิก</button></p>`);
+  document.querySelectorAll('[data-bk]').forEach(b => b.onclick = () => { $('#dlg').close(); const k = b.dataset.bk;
+    if (k === 'ridge'){ startDraw('ridge'); toast('ขั้น 1/2: แตะปลายสันหลังคา 2 จุด (หัว-ท้าย)'); }
+    else { startDraw('pv'); toast(k === 'later' ? 'แตะมุมหลังคาทีละมุม — ขีดสันทีหลังได้ในแท็บ 2' : 'แตะมุมพื้นที่ทีละมุม'); } }); }
 function edgeTxt(p, c){ const P = projOf([p, c]), a = P.xy(p), b = P.xy(c); return fmt(Math.hypot(b[0]-a[0], b[1]-a[1]), 2); }
 function renderPrev(){
   gPrev.clearLayers(); if (!drawing || !drawOpt.aim) return;
   const rd = drawing.kind === 'ridge', p = drawing.pts, c0 = map.getCenter(), c = snapPt(p, [c0.lat, c0.lng]), col = rd ? RIDGE_C : drawing.kind === 'ex' ? EQ.ex.c : EQ.area.c;
   if (p.length){ L.polyline([p.at(-1), c], {color:col, weight:2, dashArray:'2 5', interactive:false}).addTo(gPrev);
     if (p.length >= 2 && !rd) L.polyline([c, p[0]], {color:col, weight:1, dashArray:'2 6', opacity:0.6, interactive:false}).addTo(gPrev);
-    $('#hint').textContent = rd ? `สันยาว ${edgeTxt(p.at(-1), c)} ม. · เลื่อนให้กากบาทตรงปลายสันอีกด้าน แล้วกด "+ วางจุด"`
+    $('#hint').textContent = rd ? `ขั้น 1/2 สันหลังคา · ยาว ${edgeTxt(p.at(-1), c)} ม. · เลื่อนให้กากบาทตรงปลายสันอีกด้าน แล้วกด "+ วางจุด" (จุดที่ 2 = จบสัน)`
       : `ด้านถัดไป ${edgeTxt(p.at(-1), c)} ม.${drawOpt.ortho && (c[0] !== c0.lat || c[1] !== c0.lng) ? ' · จัดมุมฉาก' : ''} · เลื่อนแผนที่ให้กากบาทตรงมุม แล้วกด "+ วางจุด"`; }
-  else $('#hint').textContent = rd ? 'ขั้น 1/2 สันหลังคา: เลื่อนให้กากบาทตรงปลายสันด้านหนึ่ง แล้วกด "+ วางจุด" (ดาดฟ้า/ไม่มีสัน กด "ข้าม")' : 'เลื่อนแผนที่ให้กากบาทตรงมุมแรก แล้วกด "+ วางจุด"';
+  else $('#hint').textContent = rd ? 'ขั้น 1/2 สันหลังคา: เลื่อนให้กากบาทตรงปลายสันด้านหนึ่ง แล้วกด "+ วางจุด" (ไม่มีสัน กด "ข้าม")'
+    : (pendRidge ? '✓ สันหลังคาเสร็จ · ขั้น 2/2 มุมหลังคา: ' : '') + 'เลื่อนแผนที่ให้กากบาทตรงมุมหลังคามุมแรก แล้วกด "+ วางจุด"';
 }
 function renderDraw(){
   gDraw.clearLayers(); if (!drawing) return;
@@ -706,8 +716,8 @@ function renderDraw(){
     mk.on('dragend', renderDraw);
     mk.on('click', ev => { L.DomEvent.stopPropagation(ev); if (i === 0 && p.length >= 3) finishDraw(); });
   });
-  let msg = rd ? (p.length ? 'แตะปลายสันหลังคาอีกด้าน' : 'ขั้น 1/2 สันหลังคา: แตะปลายสันด้านหนึ่ง (ดาดฟ้า/ไม่มีสัน กด "ข้าม")')
-    : drawing.kind === 'ex' ? `แตะมุม${OBS[drawing.ot]?.short || 'สิ่งกีดขวาง'}ทีละจุด` : (pendRidge ? 'ขั้น 2/2 ' : '') + 'แตะมุมหลังคา/พื้นที่ติดตั้งทีละจุด';
+  let msg = rd ? (p.length ? 'ขั้น 1/2 สันหลังคา: แตะปลายสันอีกด้าน (จุดที่ 2 = จบสัน)' : 'ขั้น 1/2 สันหลังคา: แตะปลายสันด้านหนึ่ง (ไม่มีสัน กด "ข้าม")')
+    : drawing.kind === 'ex' ? `แตะมุม${OBS[drawing.ot]?.short || 'สิ่งกีดขวาง'}ทีละจุด` : (pendRidge ? '✓ สันหลังคาเสร็จ (เส้นประน้ำตาล) · ขั้น 2/2 ' : '') + 'แตะมุมหลังคาทีละมุม';
   if (p.length >= 2 && !rd) msg = `ด้านล่าสุด ${edgeTxt(p.at(-2), p.at(-1))} ม.`;
   if (p.length >= 3) msg += ` · พื้นที่ ${fmt(areaM2(p))} ตร.ม. · ลากจุดเพื่อแก้ · แตะจุดแรกหรือ "เสร็จ"`;
   $('#hint').textContent = msg; $('#hint').classList.remove('hide');
@@ -720,7 +730,7 @@ function finishDraw(){
     const ln = drawing.pts.slice(0, 2); endDraw();
     if (ridgeFor){ const a = S.areas.find(x => x.id === ridgeFor); ridgeFor = null;
       if (a){ a.ridgeLn = ln; a.ridge = 'line'; selId = a.id; compute(); renderForms(); toast(`ปรับสันหลังคา ${a.name} แล้ว — จัดแผงขนานสันใหม่`); } return; }
-    pendRidge = ln; startDraw('pv'); toast('ขั้น 2/2: แตะมุมหลังคาทีละจุด'); return; }
+    pendRidge = ln; startDraw('pv'); toast('✓ สันหลังคาเสร็จ — ขั้น 2/2: แตะมุมหลังคาทีละมุม (จุดใหม่ไม่ต่อกับเส้นสัน)'); return; }
   if (!drawing || drawing.pts.length < 3){ toast('ต้องมีอย่างน้อย 3 จุด'); return; }
   const a = newArea(drawing.kind, drawing.pts, drawing.ot);
   if (a.kind === 'pv' && pendRidge){ a.ridgeLn = pendRidge; a.ridge = 'line'; } pendRidge = null;
@@ -906,7 +916,7 @@ function renderForms(){
       ${sel(`area.${a.id}.face`, a.face, 'ทิศที่แผงหัน', [['auto','อัตโนมัติ (ตามขอบยาว)'],['manual','กำหนดองศา']])}
       ${a.face === 'manual' ? num(`area.${a.id}.faceDeg`, a.faceDeg, 'องศา (0=เหนือ, 180=ใต้)', '1') : ''}
       </div><div class="res" id="res-${a.id}"></div></div>`;
-  }).join('') : '<div class="card note">ยังไม่มีพื้นที่ — ไปแท็บ 1 กด "+ พื้นที่ติดตั้ง" แล้วแตะมุมหลังคา/พื้นที่บนภาพดาวเทียม</div>';
+  }).join('') : '<div class="card note">ยังไม่มีพื้นที่ — ไปแท็บ 1 กด "+ อาคาร" แล้วแตะมุมหลังคาบนภาพดาวเทียม</div>';
   const c = S.cfg, brands = [...new Set(INVS.map(i => i.brand))];
   const invOpts = [['auto','เลือกอัตโนมัติ'], ...INVS.filter(i => i.brand === c.brand).map(i => [i.id, `${i.name} (${i.ac} kW ${i.ph}φ)`]), ['custom','กำหนดเอง']];
   $('#cfg').innerHTML = `<div class="grid">
@@ -958,7 +968,7 @@ function renderResults(){
       + (L.faceN != null ? ` และ${dirName(L.faceN)} ${fmt(L.faceN)}°` : '')
       + (fl.walk ? ` · ทางเดิน ${fmt(fl.walk,1)} ม.` : '') + (fl.tray ? ` · รางสายไฟ ${fmt(fl.tray,1)} ม.` : '') + (fl.life ? ` · ไลฟ์ไลน์ ${fmt(fl.life,1)} ม.` : '') + (fl.guard ? ` · ราวกันตก ${fmt(fl.guard,1)} ม.` : ''); }
   $('#stats').innerHTML = r.N ? `<span><b>${fmt(r.kwp,2)}</b> kWp</span><span><b>${fmt(r.N)}</b> แผง</span><span>${esc(invTxt(sys))}</span><span>≈ <b>${fmt(r.kwh/1000,1)}</b> MWh/ปี</span>`
-    : `<span>${S.areas.length ? 'ยังวางแผงไม่ได้ — ดูแท็บ 2' : 'ค้นหาสถานที่ แล้วกด "+ พื้นที่ติดตั้ง" แตะมุมหลังคาทีละจุด'}</span>`;
+    : `<span>${S.areas.length ? 'ยังวางแผงไม่ได้ — ดูแท็บ 2' : 'ค้นหาสถานที่ แล้วกด "+ อาคาร" เพื่อเริ่มขีดหลังคา'}</span>`;
 }
 document.addEventListener('change', e => {
   const el = e.target, p = el.dataset?.p; if (!p) return;
@@ -1337,7 +1347,7 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.7';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.7.1';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
 const reloadApp = async () => {
