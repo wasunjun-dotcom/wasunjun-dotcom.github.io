@@ -70,6 +70,10 @@ window.V3 = (() => {
       if (f.walk) seg(f.walk[0], f.walk[1], base + 0.1, 0.4, 0.04, EQ.walk.c);
       if (f.tray) seg(f.tray[0], f.tray[1], base + 0.2, 0.1, 0.1, EQ.tray.c);
       if (f.pipe) seg(f.pipe[0], f.pipe[1], base + 0.08, 0.04, 0.04, EQ.pipe.c);
+      if (f.life){ const [p, q] = f.life, H = RS.lifeH || 0.45, len = Math.hypot(q[0]-p[0], q[1]-p[1]), k = Math.max(1, Math.ceil(len/(RS.lifePost || 10)));
+        seg(p, q, base + 0.12 + H, 0.025, 0.025, EQ.life.c);
+        for (let j = 0; j <= k; j++){ const x = p[0] + (q[0]-p[0])*j/k, y = p[1] + (q[1]-p[1])*j/k;
+          const m = new THREE.Mesh(new THREE.BoxGeometry(0.06, H, 0.06), matOf(EQ.life.c, 0.5)); m.position.set(x, base + 0.12 + H/2, -y); scene.add(m); } }
       if (f.guard){ const P_ = f.guard, posts = [];
         P_.forEach((p, i) => { const q = P_[(i+1) % P_.length], len = Math.hypot(q[0]-p[0], q[1]-p[1]), k = Math.max(1, Math.ceil(len/RS.guardPost));
           seg(p, q, base + RS.guardH, 0.05, 0.05, EQ.guard.c); seg(p, q, base + RS.guardH/2, 0.04, 0.04, EQ.guard.c);

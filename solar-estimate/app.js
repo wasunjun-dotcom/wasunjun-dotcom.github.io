@@ -155,14 +155,17 @@ function layoutOne(a, mod, exs, P, win){
     const span = y => { const xs = []; RE.forEach(([p, q]) => { if ((p[1] - y)*(q[1] - y) < 0 || (p[1] === y && q[1] !== y))
       xs.push(p[0] + (y - p[1])*(q[0] - p[0])/(q[1] - p[1])); }); return xs.length >= 2 ? [Math.min(...xs) + 0.3, Math.max(...xs) - 0.3] : null; };
     const line = off => { const y = yr + into*off, s = span(y); return s && s[1] > s[0] ? [rot([s[0], y], ang), rot([s[1], y], ang)] : null; };
-    const wOff = ridge === 'center' ? 0.6 : 0.75, tOff = ridge === 'center' ? -0.6 : 0.3;
-    if (ao(a, 'wk') === '1') feat.walk = line(wOff);
-    if (ao(a, 'pipe') === '1') feat.pipe = line(wOff + 0.3);
-    if (ao(a, 'tray') === '1') feat.tray = line(tOff);
+    // ในช่วงระยะห่างจากสัน: ทางเดินอยู่กลาง, ท่อน้ำด้านหนึ่ง, ไลฟ์ไลน์ + รางสายไฟอีกด้าน
+    const O = ridge === 'center' ? {walk:0, pipe:0.45, life:-0.4, tray:-0.75} : {tray:0.15, life:0.4, walk:0.7, pipe:1.0};
+    if (ao(a, 'wk') === '1') feat.walk = line(O.walk);
+    if (ao(a, 'pipe') === '1') feat.pipe = line(O.pipe);
+    if (ao(a, 'tray') === '1') feat.tray = line(O.tray);
+    if (ao(a, 'life') === '1') feat.life = line(O.life);
   }
   if (ao(a, 'guard') === '1' && a.mount !== 'ground') feat.guard = poly;
   const segLen = l => l ? Math.hypot(l[1][0]-l[0][0], l[1][1]-l[0][1]) : 0;
-  feat.len = {walk:segLen(feat.walk), pipe:segLen(feat.pipe), tray:segLen(feat.tray), guard:feat.guard ? perim(poly) : 0,
+  feat.len = {walk:segLen(feat.walk), pipe:segLen(feat.pipe), tray:segLen(feat.tray), life:segLen(feat.life),
+    lposts:feat.life ? Math.ceil(segLen(feat.life)/window.ROOF_SPEC.lifePost) + 1 : 0, guard:feat.guard ? perim(poly) : 0,
     posts:feat.guard ? edgesOf(poly).reduce((s, [p, q]) => s + Math.ceil(Math.hypot(q[0]-p[0], q[1]-p[1])/window.ROOF_SPEC.guardPost), 0) : 0};
   return {a, ang, face:yr == null ? face : faceS, faceN:ridge === 'center' ? faceN : null, mw, ml, n, t, stepX, pitch, mods, cells:best.length, walks, spanX:x1-x0,
     m2:shoelace(poly), per:perim(poly), lon, ff, poly, blockMode:!!blockMode, shortN, feat, ridge, yr};
@@ -354,7 +357,12 @@ function makeBoq(o){
       if (gM > 0){
         add(S2, mt+'grail', 'ราวกันตก (Guardrail) รอบขอบหลังคา', `ท่อ HDG 2 ชั้น สูง ${RS.guardH} ม.`, gM, 'ม.', 'ประมาณการ', PR.grail, 'grail');
         add(S2, mt+'gpost', 'เสาราวกันตก + แผ่นยึด', `ระยะเสา ≤ ${RS.guardPost} ม.`, fsum('posts'), 'ต้น', '', PR.gpost, 'gpost');
-      } else if (mt === 'metal') add(S2, mt+'life', 'สายช่วยชีวิต (Lifeline)', 'ตามแนวสันหลังคา (ประมาณจากขอบยาว)', Ls.reduce((s,L) => s + L.lon, 0), 'ม.', 'ประมาณการ');
+      }
+      const lM = fsum('life');
+      if (lM > 0){
+        add(S2, mt+'life', 'สายช่วยชีวิต (Horizontal lifeline) ตามแนวสัน', `สลิงสแตนเลส Ø8 มม. ข้างทางเดิน (รวม ${fmt(lM,1)} ม.)`, lM, 'ม.', 'ประมาณการ', PR.life, 'life');
+        add(S2, mt+'lpost', 'เสายึดไลฟ์ไลน์ + ชุดปลายสาย/ตัวดูดแรง', `ระยะเสา ≤ ${RS.lifePost} ม.`, fsum('lposts'), 'ต้น', 'ประมาณการ', PR.lpost, 'lpost');
+      }
     }
   }
   sec.push(S2);
@@ -449,7 +457,7 @@ const gAreas = L.layerGroup().addTo(map), gMods = L.layerGroup().addTo(map), gEd
 const EQ = window.EQUIP;
 const legendKeys = (extra = []) => { const k = []; if (S.areas.some(a => a.kind === 'pv')) k.push('area');
   if (R?.mods?.some(m => m.on)) k.push('pv'); if (S.areas.some(a => a.kind === 'ex')) k.push('ex');
-  for (const f of ['walk','tray','pipe','guard']) if (R?.areas?.some(L => L.feat?.[f])) k.push(f);
+  for (const f of ['walk','life','tray','pipe','guard']) if (R?.areas?.some(L => L.feat?.[f])) k.push(f);
   return [...k, ...extra]; };
 let svgN = 0;   // id ของ gradient ต้องไม่ซ้ำ (ถ้าซ้ำกับ svg ที่ถูกซ่อน สีจะหาย)
 const legendHtml = keys => keys.map(k => `<span class="lg"><i>${EQ[k].svg.replaceAll(`g-${k}`, `g-${k}-${++svgN}`)}</i>${esc(EQ[k].name)}</span>`).join('');
@@ -515,8 +523,8 @@ function editHandles(a, pg){
   });
 }
 // งานเสริมบนหลังคา: [ชนิด, จุด xy, ปิดรูป?, สี, ความหนาเส้น(px), เส้นประ]
-const FEAT_STYLE = {guard:[EQ.guard.c, 2.5, '2 5'], walk:[EQ.walk.c2, 6, null], tray:[EQ.tray.c, 3.5, null], pipe:[EQ.pipe.c, 2.5, '6 4']};
-const featList = Lr => ['guard','walk','tray','pipe'].filter(k => Lr.feat[k]).map(k => ({k, pts:Lr.feat[k], closed:k === 'guard', st:FEAT_STYLE[k]}));
+const FEAT_STYLE = {guard:[EQ.guard.c, 2.5, '2 5'], walk:[EQ.walk.c2, 6, null], tray:[EQ.tray.c, 3.5, null], pipe:[EQ.pipe.c, 2.5, '6 4'], life:[EQ.life.c, 2, '10 3 2 3']};
+const featList = Lr => ['guard','walk','tray','life','pipe'].filter(k => Lr.feat[k]).map(k => ({k, pts:Lr.feat[k], closed:k === 'guard', st:FEAT_STYLE[k]}));
 function drawMods(){
   gMods.clearLayers(); if (!R) return;
   for (const m of R.mods) L.polygon(m.ll, {interactive:false, weight:0.6, color:m.on ? '#cfe3ff' : '#999', fillColor:m.on ? EQ.pv.c : '#777', fillOpacity:m.on ? 0.85 : 0.35}).addTo(gMods);
@@ -570,7 +578,7 @@ function renderForms(){
       ${num(`area.${a.id}.setback`, a.setback, 'ระยะร่นจากขอบ (ม.)', '0.1')}
       ${g ? '' : sel(`area.${a.id}.ridge`, rg, 'สันหลังคา', [['center','กลางหลังคา (จั่ว)'],['top','ขอบด้านเหนือ (เพิงหมาแหงน)'],['none','ไม่มี / ดาดฟ้า']])}
       ${rg !== 'none' ? num(`area.${a.id}.ridgeSb`, ao(a, 'ridgeSb'), 'ระยะห่างจากสันหลังคา (ม.)', '0.1', 'min="0"') : ''}
-      ${rg !== 'none' ? yn('wk', 'ทางเดินตามสัน (XS-32 กว้าง 0.4 ม.)') + yn('tray', 'รางสายไฟตามสัน (HDG 100×100)') + yn('pipe', 'ท่อน้ำล้างแผง PPR 3/4"') : ''}
+      ${rg !== 'none' ? yn('wk', 'ทางเดินตามสัน (XS-32 กว้าง 0.4 ม.)') + yn('life', 'สายไลฟ์ไลน์ตามสัน') +yn('tray', 'รางสายไฟตามสัน (HDG 100×100)') + yn('pipe', 'ท่อน้ำล้างแผง PPR 3/4"') : ''}
       ${g ? '' : yn('guard', 'ราวกันตกรอบขอบ (เสาทุก 3 ม.)')}
       ${g ? '' : num(`area.${a.id}.height`, a.height, 'ความสูงอาคาร (ม.)', '0.5')}
       ${flat ? num(`area.${a.id}.sun`, a.sun, 'มุมแดดต่ำสุดไม่บังกัน (°)', '1') : ''}
@@ -620,7 +628,7 @@ function renderResults(){
     const nb = L.blockMode ? new Set(L.mods.filter(m => m.on).map(m => m.blk)).size : 0, fl = L.feat.len;
     el.textContent = `${fmtArea(L.m2)} · ${L.orient === 'L' ? 'แนวนอน' : 'แนวตั้ง'} วางได้ ${L.mods.length} แผง (ใช้ ${on}${nb ? ` = ${nb} กลุ่มสตริง` : ''}) = ${fmt(on*mod.wp/1000,2)} kWp · แผงหันทิศ${dirName(L.face)} ${fmt(L.face)}°`
       + (L.faceN != null ? ` และ${dirName(L.faceN)} ${fmt(L.faceN)}°` : '')
-      + (fl.walk ? ` · ทางเดิน ${fmt(fl.walk,1)} ม.` : '') + (fl.tray ? ` · รางสายไฟ ${fmt(fl.tray,1)} ม.` : '') + (fl.guard ? ` · ราวกันตก ${fmt(fl.guard,1)} ม.` : ''); }
+      + (fl.walk ? ` · ทางเดิน ${fmt(fl.walk,1)} ม.` : '') + (fl.tray ? ` · รางสายไฟ ${fmt(fl.tray,1)} ม.` : '') + (fl.life ? ` · ไลฟ์ไลน์ ${fmt(fl.life,1)} ม.` : '') + (fl.guard ? ` · ราวกันตก ${fmt(fl.guard,1)} ม.` : ''); }
   $('#stats').innerHTML = r.N ? `<span><b>${fmt(r.kwp,2)}</b> kWp</span><span><b>${fmt(r.N)}</b> แผง</span><span>${esc(sys.iv.name)} × <b>${sys.n}</b></span><span>≈ <b>${fmt(r.kwh/1000,1)}</b> MWh/ปี</span>`
     : `<span>${S.areas.length ? 'ยังวางแผงไม่ได้ — ดูแท็บ 2' : 'ค้นหาสถานที่ แล้วกด "+ พื้นที่ติดตั้ง" แตะมุมหลังคาทีละจุด'}</span>`;
 }
@@ -633,7 +641,7 @@ document.addEventListener('change', e => {
   else if (root === 'cinv') S.cinv[k1] = v;
   else if (root === 'area'){ const a = S.areas.find(x => x.id === k1); if (!a) return; a[k2] = v;
     if (k2 === 'mount'){ const M = MOUNT[v]; Object.assign(a, {tilt:M.tilt, orient:M.orient, rows:M.rows, setback:M.setback, height:M.height, walk:M.walk, sun:M.sun});
-      ['group','sgap','ridge','ridgeSb','wk','pipe','tray','guard'].forEach(k => delete a[k]); }
+      ['group','sgap','ridge','ridgeSb','wk','life','pipe','tray','guard'].forEach(k => delete a[k]); }
     structural = ['mount','face','group','ridge','orient'].includes(k2); }
   else if (root === 'proj'){ S[k1] = v; structural = true; }
   compute(); if (structural) renderForms(); else renderResults();

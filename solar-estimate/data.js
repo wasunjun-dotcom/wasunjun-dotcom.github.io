@@ -35,18 +35,20 @@ window.INVERTERS = [
 // ridgeSb = ระยะห่างจากสัน (ม.), wk/pipe/tray/guard = ทางเดินตามสัน / ท่อน้ำ / รางสายไฟตามสัน / ราวกันตกรอบขอบ ('1' = มี)
 window.MOUNTS = {
   metal:  {name:'หลังคาเมทัลชีท (ยึดแนบหลังคา)', tilt:5,  orient:'P', rows:1, setback:1.2, height:6, walk:0, sun:0,  lift:0.12,
-           group:'string', sgap:0.5, ridge:'center', ridgeSb:1.2, wk:'1', pipe:'1', tray:'1', guard:'1'},
+           group:'string', sgap:0.5, ridge:'center', ridgeSb:1.2, wk:'1', life:'1', pipe:'1', tray:'1', guard:'1'},
   flat:   {name:'ดาดฟ้าคอนกรีต (ขาตั้งเอียง)',     tilt:10, orient:'L', rows:1, setback:1.0, height:9, walk:0, sun:30, lift:0.25,
-           group:'grid', sgap:0.5, ridge:'none', ridgeSb:1.2, wk:'0', pipe:'1', tray:'1', guard:'1'},
+           group:'grid', sgap:0.5, ridge:'none', ridgeSb:1.2, wk:'0', life:'0', pipe:'1', tray:'1', guard:'1'},
   ground: {name:'พื้นดิน / Solar farm',            tilt:15, orient:'P', rows:2, setback:3.0, height:0, walk:0, sun:30, lift:0.6,
-           group:'grid', sgap:0.5, ridge:'none', ridgeSb:0, wk:'0', pipe:'0', tray:'0', guard:'0'}
+           group:'grid', sgap:0.5, ridge:'none', ridgeSb:0, wk:'0', life:'0', pipe:'0', tray:'0', guard:'0'}
 };
 // ข้อกำหนดงานเสริมบนหลังคา
 window.ROOF_SPEC = {
   walkW:0.4, walkSec:2.4,          // ทางเดิน กว้าง 0.4 ม. ท่อนละ 2.4 ม.
   tapEvery:25, pumpRun:15,         // ก๊อกทุก 25 ม., ท่อเมนไปปั๊ม 15 ม. (+ ความสูงอาคาร)
   guardPost:3, guardH:1.1,         // ราวกันตก เสาทุก 3 ม. สูง 1.1 ม.
-  traySup:1.5                      // ขายึดรางทุก 1.5 ม.
+  traySup:1.5,                     // ขายึดรางทุก 1.5 ม.
+  lifePost:10, lifeH:0.45          // ไลฟ์ไลน์ เสายึดทุก 10 ม. สายสูงจากหลังคา 0.45 ม.
+  // ตำแหน่งในช่วงระยะห่างจากสัน (หลังคาจั่ว): ทางเดินกลางสัน, ท่อน้ำด้านหนึ่ง, ไลฟ์ไลน์ + รางสายไฟอีกด้าน
 };
 
 // สีและสัญลักษณ์ของอุปกรณ์ — ใช้ชุดเดียวกันทั้งแผนที่ ภาพผัง ภาพ 3D คำอธิบายสัญลักษณ์ และรายงาน
@@ -60,6 +62,7 @@ window.EQUIP = (() => {
     walk:  {name:'ทางเดินเหล็กฉีก XS-32', c:'#9aa6b2', c2:'#dfe5ea'},
     tray:  {name:'รางสายไฟ HDG 100×100', c:'#f08c00', c2:'#ffc061'},
     pipe:  {name:'ท่อน้ำล้างแผง PPR ¾"', c:'#0ea5c6', c2:'#67e3f9'},
+    life:  {name:'สายไลฟ์ไลน์ (Lifeline)', c:'#0a3cff', c2:'#7d9bff'},
     guard: {name:'ราวกันตก (เสาทุก 3 ม.)', c:'#d62f5b', c2:'#ff7aa0'},
     inv:   {name:'อินเวอร์เตอร์', c:'#7c4dff', c2:'#b9a2ff'},
     mdb:   {name:'ตู้ไฟ MDB / ตู้ AC', c:'#55606e', c2:'#9aa6b2'}
@@ -72,6 +75,7 @@ window.EQUIP = (() => {
     walk:  (c, g) => `<rect x="2" y="8" width="20" height="8" rx="1" fill="${g}" stroke="${c}" stroke-width="1.2"/><path d="M4 12l2-3 2 3 2-3 2 3 2-3 2 3 2-3 2 3M4 12l2 3 2-3 2 3 2-3 2 3 2-3 2 3 2-3" fill="none" stroke="${c}" stroke-width=".9"/>`,
     tray:  (c, g) => `<path d="M3 7v10h18V7" fill="none" stroke="${c}" stroke-width="2.4" stroke-linejoin="round"/><path d="M3 17h18v-2H3z" fill="${g}"/><circle cx="8" cy="13.5" r="1.8" fill="#222"/><circle cx="12" cy="13.5" r="1.8" fill="#b02020"/><circle cx="16" cy="13.5" r="1.8" fill="#222"/>`,
     pipe:  (c, g) => `<rect x="2" y="9" width="15" height="5" rx="2.5" fill="${g}" stroke="${c}" stroke-width="1"/><path d="M15 8h4v8" fill="none" stroke="${c}" stroke-width="2.4" stroke-linecap="round"/><path d="M19 18.5c0 1.2-.9 2-1.6 2s-1.6-.8-1.6-2c0-1 1.6-3 1.6-3s1.6 2 1.6 3z" fill="${c}"/>`,
+    life:  (c, g) => `<path d="M4 9q8 4 16 0" fill="none" stroke="${g}" stroke-width="2.2"/><path d="M4 7v13M20 7v13" stroke="${c}" stroke-width="2.4" stroke-linecap="round"/><path d="M12 11v4" stroke="${c}" stroke-width="1.4"/><path d="M10 15h4l-.6 3h-2.8z" fill="${c}"/>`,
     guard: (c, g) => `<path d="M3 7h18M3 12.5h18" stroke="${g}" stroke-width="2.4" stroke-linecap="round"/><path d="M4 6v14M12 6v14M20 6v14" stroke="${c}" stroke-width="2.4" stroke-linecap="round"/>`,
     inv:   (c, g) => `<rect x="4" y="3" width="16" height="18" rx="2.5" fill="${g}" stroke="${c}" stroke-width="1.2"/><path d="M7 12c1.2-3 2.6-3 3.8 0s2.6 3 3.8 0 2.2-2.4 2.6-1" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="17.5" r="1.2" fill="#fff"/>`,
     mdb:   (c, g) => `<rect x="5" y="2.5" width="14" height="19" rx="1.5" fill="${g}" stroke="${c}" stroke-width="1.2"/><path d="M12 2.5v19" stroke="#fff" stroke-opacity=".7"/><path d="M8 9h2M14 9h2" stroke="#fff" stroke-width="1.6"/><path d="M12.6 12l-1.6 3h2l-1.6 3" fill="none" stroke="#ffd400" stroke-width="1.3"/>`
@@ -119,6 +123,7 @@ window.PRICES = {
   sstick:2500, slogger:15000, smeter:6000,
   rod:1800, gw:55, lbl:3500,
   wkr:1600,     // ทางเดินเหล็กฉีก XS-32 HDG กว้าง 0.4 ม. ต่อท่อน 2.4 ม. รวมขายึด (ประมาณการ)
+  lpost:1800,   // เสายึดไลฟ์ไลน์ ต่อต้น รวมชุดปลายสาย/ตัวดูดแรง (ประมาณการ) — สายไลฟ์ไลน์ต่อเมตรใช้ life
   grail:650, gpost:950,   // ราวกันตก ต่อเมตร (ท่อ HDG 2 ชั้น) / เสาราว ต่อต้น รวมแผ่นยึด (ประมาณการ)
   tray:650, traysup:180,  // รางเคเบิล HDG 100×100 มม. มีฝา ต่อเมตร / ขายึดราง ต่อชุด (ประมาณการ)
   pipe:85, pfit:30, tap:450, pvalve:1500   // ท่อ PPR 3/4" PN20 ต่อเมตร / ข้อต่อ+แคลมป์ ต่อเมตรท่อ / ก๊อก / วาล์วต้นทาง (ประมาณการ)
