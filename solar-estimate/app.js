@@ -86,10 +86,12 @@ function layoutArea(a, mod, exs, P, win){
 function layoutOne(a, mod, exs, P, win){
   const M = MOUNT[a.mount] || MOUNT.metal;
   const poly = a.pts.map(P.xy);
+  if (!a._sub && a.mount !== 'ground' && ao(a, 'ridge') === 'hip' && poly.length >= 3) return layoutHip(a, mod, exs, P, win, poly);
   // ทิศที่แผงหัน: auto = ตั้งฉากกับขอบที่ยาวที่สุด เลือกด้านที่หันไปทางใต้
   let ang;
   const RL = a.ridge === 'line' && a.ridgeLn?.length === 2 && a.mount !== 'ground' ? a.ridgeLn.map(P.xy) : null;   // สันหลังคาที่ขีดเอง
-  if (a.face === 'manual') ang = Math.PI - (+a.faceDeg || 180)*D2R;
+  if (a._ang != null) ang = a._ang;   // ระนาบหนึ่งของหลังคาปั้นหยา: แถวแผงขนานชายคาของระนาบนั้น
+  else if (a.face === 'manual') ang = Math.PI - (+a.faceDeg || 180)*D2R;
   else if (RL){ const e = Math.atan2(RL[1][1]-RL[0][1], RL[1][0]-RL[0][0]);   // แถวแผงขนานสัน
     ang = Math.cos(e) >= 0 ? e : e + Math.PI; if (Math.abs(Math.cos(e)) < 1e-6) ang = Math.sin(e) > 0 ? e : e + Math.PI; }
   else { let best = 0, e = 0; edgesOf(poly).forEach(([p,q]) => { const l = Math.hypot(q[0]-p[0], q[1]-p[1]); if (l > best){ best = l; e = Math.atan2(q[1]-p[1], q[0]-p[0]); } });
@@ -116,7 +118,7 @@ function layoutOne(a, mod, exs, P, win){
   // สันหลังคา (ในกรอบหมุน: เส้น y = yr ขนานขอบยาว) — แผงต้องห่างสัน ridgeSb
   const ridge = a.mount === 'ground' ? 'none' : ao(a, 'ridge'), rsb = +ao(a, 'ridgeSb') || 0;
   const northUp = rot([0, 1], ang)[1] >= 0;   // แกน +y ในกรอบหมุนชี้ไปทางเหนือหรือไม่
-  const yr = RL ? rot([(RL[0][0]+RL[1][0])/2, (RL[0][1]+RL[1][1])/2], -ang)[1] : ridge === 'line' ? (y0 + y1)/2 : ridge === 'center' ? (y0 + y1)/2 : ridge === 'top' ? (northUp ? y1 : y0) : null;
+  const yr = ridge === '_hip' ? y1 : RL ? rot([(RL[0][0]+RL[1][0])/2, (RL[0][1]+RL[1][1])/2], -ang)[1] : ridge === 'line' ? (y0 + y1)/2 : ridge === 'center' ? (y0 + y1)/2 : ridge === 'top' ? (northUp ? y1 : y0) : null;
   const fitsR = (x, y) => fits(x, y) && (yr == null || y >= yr + rsb - 1e-6 || y + depth <= yr - rsb + 1e-6);
   const blockMode = ao(a, 'group') === 'string' && a.mount !== 'ground' && win;
   let best = [], walks = 0, blocks = [];
@@ -204,6 +206,43 @@ function layoutOne(a, mod, exs, P, win){
     posts:feat.guard ? edgesOf(poly).reduce((s, [p, q]) => s + Math.ceil(len3(p, q)/window.ROOF_SPEC.guardPost), 0) : 0};
   return {a, ang, face:yr == null ? face : faceS, faceN:(ridge === 'center' || ridge === 'line') ? faceN : null, mw, ml, n, t, stepX, pitch, mods, cells:best.length, walks, spanX:x1-x0,
     m2:shoelace(poly), per:perim(poly), lon, ff, poly, blockMode:!!blockMode, shortN, mergeN, feat, ridge, yr, gab};
+}
+/* หลังคาปั้นหยา (ลาด 4 ฝั่ง หรือทุกขอบของรูปหลายเหลี่ยมนูน): แตะมุมหลังคาอย่างเดียว ระบบหาสัน + ตะเข้เอง
+   ความสูงหลังคา = ชายคา + tan(มุม) × ระยะถึงขอบชายคาที่ใกล้ที่สุด → แต่ละขอบได้ 1 ระนาบ (สี่เหลี่ยม: คางหมู 2 + สามเหลี่ยม 2, จัตุรัส = พีระมิด) */
+function hipFaces(poly){
+  const cw = poly.reduce((s, p, i) => { const q = poly[(i+1) % poly.length]; return s + p[0]*q[1] - q[0]*p[1]; }, 0) < 0;
+  const E = edgesOf(poly).map(([p, q]) => { const dx = q[0]-p[0], dy = q[1]-p[1], l = Math.hypot(dx, dy) || 1, s = cw ? -1 : 1; return {p, q, n:[-dy/l*s, dx/l*s]}; });   // n = ตั้งฉากชี้เข้าในหลังคา
+  const d = (e, x) => e.n[0]*(x[0]-e.p[0]) + e.n[1]*(x[1]-e.p[1]);
+  const clip = (Q, f) => { const out = []; Q.forEach((p, i) => { const q = Q[(i+1) % Q.length], fp = f(p), fq = f(q);
+    if (fp <= 1e-9) out.push(p); if ((fp < -1e-9 && fq > 1e-9) || (fp > 1e-9 && fq < -1e-9)){ const s = fp/(fp - fq); out.push([p[0] + (q[0]-p[0])*s, p[1] + (q[1]-p[1])*s]); } }); return out; };
+  const faces = E.map((e, i) => { let F = poly; E.forEach((g, j) => { if (j !== i && F.length >= 3) F = clip(F, x => d(e, x) - d(g, x)); }); return {e, i, F}; })
+    .filter(f => f.F.length >= 3 && shoelace(f.F) > 0.5);
+  return {E, faces, d}; }
+function layoutHip(a, mod, exs, P, win, poly){
+  const {E, faces, d} = hipFaces(poly), t = (+a.tilt || 0)*D2R, base = +a.height || 0, subs = [];
+  const off = {wk:'0', life:'0', pipe:'0', tray:'0', guard:'0'};
+  faces.forEach((f, fi) => { const e = f.e; let ang = Math.atan2(e.q[1]-e.p[1], e.q[0]-e.p[0]); if (rot(e.n, -ang)[1] < 0) ang += Math.PI;   // ชายคาอยู่ด้านล่าง (y ต่ำ) ของกรอบหมุน
+    const L = layoutOne({...a, ...off, pts:f.F.map(P.ll), _sub:true, _ang:ang, ridge:'_hip', ridgeLn:null}, mod, exs, P, win);
+    L.mods.forEach(m => { m.ang = ang; m.r = fi + '~' + m.r; if (m.blk) m.blk = fi + '~' + m.blk; });
+    subs.push({L, f}); });
+  const mods = subs.flatMap(s => s.L.mods), L0 = subs.reduce((b, s) => s.L.mods.length > (b?.mods.length ?? -1) ? s.L : b, null) || layoutOne({...a, _sub:true, ridge:'none'}, mod, exs, P, win);
+  const ff = mods.length ? subs.reduce((s, x) => s + x.L.ff*x.L.mods.length, 0)/mods.length : L0.ff;
+  const dirs = subs.filter(s => s.L.mods.length).sort((p, q) => q.L.mods.length - p.L.mods.length).map(s => ({face:s.L.face, n:s.L.mods.length}));
+  // สัน = ขอบบนของระนาบคางหมู (จุดที่สูงสุด 2 จุดของระนาบ) — ใช้วางทางเดิน/ไลฟ์ไลน์/รางสายไฟ/ท่อน้ำ
+  let rl = null, rn = null;
+  for (const {f} of subs){ const hs = f.F.map(x => d(f.e, x)), mx = Math.max(...hs), top = f.F.filter((x, i) => hs[i] > mx - 0.05);
+    if (top.length >= 2){ const s = [top[0], top.at(-1)], l = Math.hypot(s[1][0]-s[0][0], s[1][1]-s[0][1]); if (l > 0.5 && (!rl || l > Math.hypot(rl[1][0]-rl[0][0], rl[1][1]-rl[0][1]))){ rl = s; rn = f.e.n; } } }
+  const feat = {}, line = o => rl && [[rl[0][0] - rn[0]*o, rl[0][1] - rn[1]*o], [rl[1][0] - rn[0]*o, rl[1][1] - rn[1]*o]];
+  if (rl){ if (ao(a, 'wk') === '1') feat.walk = line(0); if (ao(a, 'pipe') === '1') feat.pipe = line(0.45); if (ao(a, 'tray') === '1') feat.tray = line(-0.75); if (ao(a, 'life') === '1') feat.life = line(-0.4); }
+  if (ao(a, 'guard') === '1') feat.guard = poly;
+  const segLen = l => l ? Math.hypot(l[1][0]-l[0][0], l[1][1]-l[0][1]) : 0;
+  feat.len = {walk:segLen(feat.walk), pipe:segLen(feat.pipe), tray:segLen(feat.tray), life:segLen(feat.life),
+    lposts:feat.life ? Math.ceil(segLen(feat.life)/window.ROOF_SPEC.lifePost) + 1 : 0, guard:feat.guard ? perim(poly) : 0,   // ชายคาปั้นหยาสูงเท่ากันทุกด้าน → ราวยาวเท่าเส้นรอบรูป
+    posts:feat.guard ? edgesOf(poly).reduce((s, [p, q]) => s + Math.ceil(Math.hypot(q[0]-p[0], q[1]-p[1])/window.ROOF_SPEC.guardPost), 0) : 0};
+  const lon = Math.max(...edgesOf(poly).map(([p, q]) => Math.hypot(q[0]-p[0], q[1]-p[1])));
+  return {...L0, a, mods, cells:subs.reduce((s, x) => s + x.L.cells, 0), walks:0, m2:shoelace(poly), per:perim(poly), lon, ff, poly, feat, ridge:'hip', yr:null, gab:null,
+    face:dirs[0]?.face ?? L0.face, faceN:null, dirs, blockMode:subs.some(s => s.L.blockMode), shortN:subs.reduce((s, x) => s + x.L.shortN, 0), mergeN:subs.reduce((s, x) => s + x.L.mergeN, 0),
+    hip:{base, k:Math.tan(t), E:E.map(e => ({p:e.p, n:e.n})), faces:subs.map(s => s.f.F), ridge:rl}};
 }
 /* ---------- inverter & string sizing ---------- */
 function sizeSystem(N, mod){
@@ -703,15 +742,18 @@ function addPt(ll){ if (!drawing) return;
 let pendRidge = null, ridgeFor = null;
 const RIDGE_C = '#b45309';
 // "+ อาคาร": ถามก่อนว่ามีสันไหม — กันสับสนว่า 2 จุดแรกคือสันหลังคา ไม่ใช่มุมหลังคา
-function startBuilding(){ pendRidge = null; ridgeFor = null; if (drawing) endDraw();
+function startBuilding(){ pendRidge = null; ridgeFor = null; pendRoof = null; if (drawing) endDraw();
   openDlg(`<h3 style="margin-top:0">หลังคาอาคารนี้แบบไหน?</h3><div class="rfx">
-    <button data-bk="ridge">🏠 มีสันหลังคา (จั่ว / ปั้นหยา / เมทัลชีท)<small>ขั้น 1: แตะ 2 จุด ปลายสันหัว-ท้าย (เส้นสีน้ำตาล) → ขั้น 2: แตะมุมหลังคาทีละมุม</small></button>
-    <button data-bk="flat">⬜ ไม่มีสัน / ดาดฟ้า / พื้นดิน<small>แตะมุมหลังคาหรือพื้นที่ทีละมุมได้เลย</small></button>
-    <button data-bk="later">↪ แตะมุมหลังคาก่อน ขีดสันทีหลัง<small>ขีดสันได้ภายหลังที่แท็บ 2 ปุ่ม "✏️ ขีดสันหลังคา"</small></button></div>
+    <button data-bk="center">🏠 จั่ว (ลาด 2 ฝั่ง)<small>แตะมุมหลังคาทีละมุม (4 มุม) — ระบบวางสันกลางตามด้านยาวให้เอง</small></button>
+    <button data-bk="hip">🛖 ปั้นหยา (ลาด 4 ฝั่ง)<small>แตะมุมหลังคา 4 มุม — ระบบหาสัน + ตะเข้ แบ่ง 4 ระนาบ วางแผงแยกแต่ละฝั่ง</small></button>
+    <button data-bk="top">📐 เพิงหมาแหงน (ลาดฝั่งเดียว)<small>แตะมุมหลังคา — สันอยู่ขอบด้านเหนือ แผงหันใต้</small></button>
+    <button data-bk="ridge">✏️ ขีดสันเอง (สันไม่อยู่กลาง / รูปทรงพิเศษ)<small>ขั้น 1: แตะ 2 จุด ปลายสันหัว-ท้าย → ขั้น 2: แตะมุมหลังคาทีละมุม</small></button>
+    <button data-bk="none">⬜ ไม่มีสัน / ดาดฟ้า / พื้นดิน<small>แตะมุมหลังคาหรือพื้นที่ทีละมุมได้เลย</small></button></div>
     <p><button onclick="this.closest('dialog').close()">ยกเลิก</button></p>`);
   document.querySelectorAll('[data-bk]').forEach(b => b.onclick = () => { $('#dlg').close(); const k = b.dataset.bk;
     if (k === 'ridge'){ startDraw('ridge'); toast('ขั้น 1/2: แตะปลายสันหลังคา 2 จุด (หัว-ท้าย)'); }
-    else { startDraw('pv'); toast(k === 'later' ? 'แตะมุมหลังคาทีละมุม — ขีดสันทีหลังได้ในแท็บ 2' : 'แตะมุมพื้นที่ทีละมุม'); } }); }
+    else { pendRoof = k; startDraw('pv'); toast(k === 'none' ? 'แตะมุมพื้นที่ทีละมุม' : `แตะมุมหลังคาทีละมุม — ${k === 'hip' ? 'ระบบหาสัน + ตะเข้ปั้นหยาให้เอง' : k === 'top' ? 'ระบบวางสันขอบด้านเหนือให้เอง' : 'ระบบวางสันกลางหลังคาให้เอง'}`); } }); }
+let pendRoof = null;   // ชนิดหลังคาที่เลือกตอนเพิ่มอาคาร (center/hip/top/none)
 /* จัดสันหลังคาที่ขีดด้วยมือให้ตรง: หมุนให้ขนาน (หรือตั้งฉาก 90°) กับขอบหลังคาที่ใกล้เคียงที่สุด ถ้าเอียงไม่เกิน 20°
    ถ้าสันอยู่ใกล้กึ่งกลางหลังคา (ไม่เกิน 15% ของความลึก) ให้วางกึ่งกลางพอดี (หลังคาจั่ว) แล้วยืดให้ยาวถึงขอบหลังคา */
 function snapRidge(ln, pts){
@@ -773,6 +815,10 @@ function finishDraw(){
   if (!drawing || drawing.pts.length < 3){ toast('ต้องมีอย่างน้อย 3 จุด'); return; }
   const a = newArea(drawing.kind, drawing.pts, drawing.ot);
   let sn = null; if (a.kind === 'pv' && pendRidge){ sn = snapRidge(pendRidge, a.pts); a.ridgeLn = sn.ln; a.ridge = 'line'; } pendRidge = null;
+  if (a.kind === 'pv' && pendRoof){ a.ridge = pendRoof;
+    // หลังคามีสัน = เมทัลชีทแนบหลังคา (ถ้าอาคารก่อนหน้าเป็นดาดฟ้า/พื้นดิน ให้เปลี่ยนค่าตั้งต้นตามเมทัลชีท)
+    if (pendRoof !== 'none' && a.mount !== 'metal'){ const M = MOUNT.metal; Object.assign(a, {mount:'metal', tilt:M.tilt, orient:M.orient, rows:M.rows, setback:M.setback, height:M.height, walk:M.walk, sun:M.sun}); } }
+  if (a.kind === 'pv') pendRoof = null;
   S.areas.push(a); selId = a.id; endDraw(); compute(); renderForms();
   if (a.kind === 'pv' && !S.cat) setTimeout(askCat, 400);
   toast(a.kind === 'pv' ? 'เพิ่มพื้นที่แล้ว' + (sn?.msg ? ' · ' + sn.msg : '') + ' — ลากจุดขาวเพื่อปรับ, ตั้งค่าในแท็บ 2' : 'เพิ่มสิ่งกีดขวางแล้ว');
@@ -880,6 +926,8 @@ const featList = Lr => ['guard','walk','tray','life','pipe'].filter(k => Lr.feat
 function drawMods(){
   gMods.clearLayers(); if (!R) return;
   for (const m of R.mods) L.polygon(m.ll, {interactive:false, weight:0.6, color:m.on ? '#cfe3ff' : '#999', fillColor:m.on ? EQ.pv.c : '#777', fillOpacity:m.on ? 0.85 : 0.35}).addTo(gMods);
+  // ปั้นหยา: วาดสัน + ตะเข้ (เส้นแบ่งระนาบ) ที่ระบบหาให้
+  for (const Lr of R.areas) if (Lr.hip) for (const F of Lr.hip.faces) L.polygon(F.map(R.P.ll), {interactive:false, color:RIDGE_C, weight:1.5, dashArray:'6 5', fill:false, opacity:0.9}).addTo(gMods);
   for (const Lr of R.areas) for (const f of featList(Lr)){ const ll = f.pts.map(R.P.ll), o = {interactive:false, color:f.st[0], weight:f.st[1], dashArray:f.st[2], opacity:0.95};
     (f.closed ? L.polygon(ll, {...o, fill:false}) : L.polyline(ll, o)).addTo(gMods); }
 }
@@ -943,12 +991,12 @@ function renderForms(){
     return `<div class="${cls}">${head}<div class="grid">
       ${sel(`area.${a.id}.mount`, a.mount, 'รูปแบบติดตั้ง', Object.entries(MOUNT).map(([k, m]) => [k, m.name]))}
       <div class="full orient">${sel(`area.${a.id}.orient`, a.orient, 'วางแผงแนวไหน', [['P',`แนวตั้ง (Portrait) — ด้านยาวตามแนวลาด${lay ? ` · ${lay.alt.P} แผง` : ''}`],['L',`แนวนอน (Landscape) — ด้านยาวตามแนวสัน${lay ? ` · ${lay.alt.L} แผง` : ''}`],['A',`อัตโนมัติ — เลือกแบบที่ได้แผงมากกว่า${lay && a.orient === 'A' ? ` (ใช้${lay.orient === 'L' ? 'แนวนอน' : 'แนวตั้ง'})` : ''}`]])}</div>
-      ${num(`area.${a.id}.tilt`, a.tilt, a.mount === 'metal' ? (rg === 'center' || rg === 'line' ? 'ความชันหลังคาจั่ว (° ทั้ง 2 ฝั่งสัน)' : rg === 'top' ? 'ความชันหลังคาเพิง (°)' : 'ความชันหลังคา (°)') : 'มุมเอียงแผง (°)', '1')}
+      ${num(`area.${a.id}.tilt`, a.tilt, a.mount === 'metal' ? (rg === 'center' || rg === 'line' ? 'ความชันหลังคาจั่ว (° ทั้ง 2 ฝั่งสัน)' : rg === 'hip' ? 'ความชันหลังคาปั้นหยา (° ทั้ง 4 ฝั่ง)' : rg === 'top' ? 'ความชันหลังคาเพิง (°)' : 'ความชันหลังคา (°)') : 'มุมเอียงแผง (°)', '1')}
       ${g ? '' : sel(`area.${a.id}.group`, ao(a, 'group'), 'การจัดกลุ่มแผง', [['string','กลุ่มละ 1 สตริง (คู่ 2 แถว จากสันลงชายคา)'],['grid','วางเต็มพื้นที่']])}
       ${grp ? num(`area.${a.id}.sgap`, ao(a, 'sgap'), 'ระยะห่างระหว่างกลุ่มสตริง (ม.)', '0.1', 'min="0"') : ''}
       ${g ? num(`area.${a.id}.rows`, a.rows, 'แผงซ้อนต่อโต๊ะ', '1', 'min="1" max="4"') : grp ? '' : num(`area.${a.id}.walk`, a.walk, 'ทางเดินทุก ๆ (แถว, 0=ไม่มี)', '1', 'min="0"')}
       ${num(`area.${a.id}.setback`, a.setback, 'ระยะร่นจากขอบ (ม.)', '0.1')}
-      ${g ? '' : sel(`area.${a.id}.ridge`, rg, 'สันหลังคา', [...(a.ridgeLn ? [['line','ตามเส้นที่ขีด (แนะนำ)']] : []), ['center','กลางหลังคา (จั่ว)'],['top','ขอบด้านเหนือ (เพิงหมาแหงน)'],['none','ไม่มี / ดาดฟ้า']])}
+      ${g ? '' : sel(`area.${a.id}.ridge`, rg, 'สันหลังคา', [...(a.ridgeLn ? [['line','ตามเส้นที่ขีด (แนะนำ)']] : []), ['center','จั่ว — สันกลางหลังคาอัตโนมัติ (ลาด 2 ฝั่ง)'],['hip','ปั้นหยา — สัน+ตะเข้อัตโนมัติ (ลาด 4 ฝั่ง)'],['top','เพิงหมาแหงน — สันขอบด้านเหนือ (ลาดฝั่งเดียว)'],['none','ไม่มี / ดาดฟ้า']])}
       ${g ? '' : `<div class="full"><button data-act="ridge" data-id="${a.id}">✏️ ${a.ridgeLn ? 'ขีดสันหลังคาใหม่' : 'ขีดสันหลังคา'}</button></div>`}
       ${rg !== 'none' ? num(`area.${a.id}.ridgeSb`, ao(a, 'ridgeSb'), 'ระยะห่างจากสันหลังคา (ม.)', '0.1', 'min="0"') : ''}
       ${rg !== 'none' ? yn('wk', 'ทางเดินตามสัน (XS-32 กว้าง 0.4 ม.)') + yn('life', 'สายไลฟ์ไลน์ตามสัน') +yn('tray', 'รางสายไฟตามสัน (HDG 100×100)') + yn('pipe', 'ท่อน้ำล้างแผง PPR 3/4"') : ''}
@@ -1007,7 +1055,7 @@ function renderResults(){
     const on = L.mods.filter(m => m.on).length;
     const nb = L.blockMode ? new Set(L.mods.filter(m => m.on).map(m => m.blk)).size : 0, fl = L.feat.len;
     el.textContent = `${fmtArea(L.m2)} · ${L.orient === 'L' ? 'แนวนอน' : 'แนวตั้ง'} วางได้ ${L.mods.length} แผง (ใช้ ${on}${nb ? ` = ${nb} กลุ่มสตริง` : ''}) = ${fmt(on*mod.wp/1000,2)} kWp · แผงหันทิศ${dirName(L.face)} ${fmt(L.face)}°`
-      + (L.faceN != null ? ` และ${dirName(L.faceN)} ${fmt(L.faceN)}°` : '')
+      + (L.faceN != null ? ` และ${dirName(L.faceN)} ${fmt(L.faceN)}°` : '') + (L.dirs?.length > 1 ? ` (ปั้นหยา: ${L.dirs.map(x => `${dirName(x.face)} ${x.n}`).join(' · ')} แผง)` : '')
       + (fl.walk ? ` · ทางเดิน ${fmt(fl.walk,1)} ม.` : '') + (fl.tray ? ` · รางสายไฟ ${fmt(fl.tray,1)} ม.` : '') + (fl.life ? ` · ไลฟ์ไลน์ ${fmt(fl.life,1)} ม.` : '') + (fl.guard ? ` · ราวกันตก ${fmt(fl.guard,1)} ม.` : ''); }
   $('#stats').innerHTML = r.N ? `<span><b>${fmt(r.kwp,2)}</b> kWp</span><span><b>${fmt(r.N)}</b> แผง</span><span>${esc(invTxt(sys))}</span><span>≈ <b>${fmt(r.kwh/1000,1)}</b> MWh/ปี</span>`
     : `<span>${S.areas.length ? 'ยังวางแผงไม่ได้ — ดูแท็บ 2' : 'ค้นหาสถานที่ แล้วกด "+ อาคาร" เพื่อเริ่มขีดหลังคา'}</span>`;
@@ -1390,7 +1438,7 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.8';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.8.1';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
 const reloadApp = async () => {

@@ -22,7 +22,16 @@ window.V3 = (() => {
   }
   // อาคารหลังคาจั่ว/เพิง: ผนังสูงถึงชายคา, หลังคา 2 ระนาบแยกที่สัน (y = yr ในกรอบหมุน) ลาดตามมุมที่กำหนด
   const rot = (p, a) => [p[0]*Math.cos(a) - p[1]*Math.sin(a), p[0]*Math.sin(a) + p[1]*Math.cos(a)];
-  const roofAt = (L, p) => L?.gab ? L.gab.top - L.gab.k*Math.abs(rot(p, -L.gab.ang)[1] - L.gab.yr) : +L?.a.height || 0;
+  const hipZ = (h, p) => h.base + h.k*Math.max(0, Math.min(...h.E.map(e => e.n[0]*(p[0]-e.p[0]) + e.n[1]*(p[1]-e.p[1]))));
+  const roofAt = (L, p) => L?.gab ? L.gab.top - L.gab.k*Math.abs(rot(p, -L.gab.ang)[1] - L.gab.yr) : L?.hip ? hipZ(L.hip, p) : +L?.a.height || 0;
+  // อาคารหลังคาปั้นหยา: ผนังสูงเท่าชายคาทุกด้าน + หลังคาระนาบละขอบ
+  function hipRoof(L){ const h = L.hip, V = [], tri = (a, b, c) => V.push(...a, ...b, ...c), w = (p, z) => [p[0], z, -p[1]];
+    L.poly.forEach((p, i) => { const q = L.poly[(i+1) % L.poly.length]; tri(w(p, 0), w(q, 0), w(q, h.base)); tri(w(p, 0), w(q, h.base), w(p, h.base)); });
+    for (const F of h.faces){ const fs = THREE.ShapeUtils.triangulateShape(F.map(p => new THREE.Vector2(p[0], p[1])), []);
+      for (const [a, b, c] of fs) tri(w(F[a], hipZ(h, F[a])), w(F[b], hipZ(h, F[b])), w(F[c], hipZ(h, F[c]))); }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(V, 3)); geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({color:0xd9dde2, roughness:0.85, side:THREE.DoubleSide}));
+    m.castShadow = m.receiveShadow = true; scene.add(m); return m; }
   function gable(L){ const g = L.gab, poly = L.poly, R_ = p => rot(p, -g.ang), z = p => g.top - g.k*Math.abs(R_(p)[1] - g.yr);
     const V = [], tri = (a, b, c) => V.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]), w = (p, h) => [p[0], h, -p[1]];
     // ผนัง: แบ่งขอบตรงจุดข้ามสันเพื่อให้ขอบบนหักตามจั่ว
@@ -72,7 +81,7 @@ window.V3 = (() => {
     // buildings
     const height = {}, ZA = roofAt;
     for (const L of R.areas){ const a = L.a, h = +a.height || 0; height[a.id] = h;
-      if (h > 0){ const m = bMesh[a.id] = L.gab ? gable(L) : extrude(L.poly, h, 0, a.mount === 'metal' ? 0xd9dde2 : 0xcfc9bf);
+      if (h > 0){ const m = bMesh[a.id] = L.gab ? gable(L) : L.hip ? hipRoof(L) : extrude(L.poly, h, 0, a.mount === 'metal' ? 0xd9dde2 : 0xcfc9bf);
         const ed = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({color:0x1f2a44})); ed.position.copy(m.position); ed.visible = false; m.userData.ed = ed; scene.add(ed); }
       else extrude(L.poly, 0.05, 0, 0x8c9a7a); }
     // obstacles: sit on the roof that contains them
@@ -95,7 +104,7 @@ window.V3 = (() => {
       const geo = new THREE.BoxGeometry(1, 0.04, 1), mat = new THREE.MeshStandardMaterial({color:EQ.pv.c, metalness:0.35, roughness:0.35});
       const inst = new THREE.InstancedMesh(geo, mat, on.length); inst.castShadow = true; inst.receiveShadow = true;
       const o = new THREE.Object3D(), Lmap = Object.fromEntries(R.areas.map(L => [L.a.id, L]));
-      on.forEach((m, i) => { const L = Lmap[m.ai]; o.position.set(m.c[0], m.z, -m.c[1]); o.rotation.set(m.tl ?? L.t, L.ang, 0, 'YXZ');
+      on.forEach((m, i) => { const L = Lmap[m.ai]; o.position.set(m.c[0], m.z, -m.c[1]); o.rotation.set(m.tl ?? L.t, m.ang ?? L.ang, 0, 'YXZ');
         o.scale.set(L.mw - 0.01, 1, L.ml - 0.01); o.updateMatrix(); inst.setMatrixAt(i, o.matrix); });
       scene.add(inst); modMesh = inst;
       // supports for ground / flat mounts
