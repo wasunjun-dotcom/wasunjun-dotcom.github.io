@@ -1,6 +1,6 @@
 // ภาพ 3 มิติ: พื้นภาพดาวเทียม + อาคารทรงกล่องตามเส้นที่ขีด + แผง (InstancedMesh) + อินเวอร์เตอร์
 window.V3 = (() => {
-  let rnd, scene, cam, ctl, host, ground, satTex = null, satOn = true, key = '', box = null, buildNo = 0, satP = Promise.resolve();
+  let rnd, scene, cam, ctl, host, ground, satTex = null, satOn = true, key = '', box = null, buildNo = 0, satP = Promise.resolve(), roomC = null;
   const ok = () => window.THREE && THREE.OrbitControls, EQ = window.EQUIP;
   function init(){
     host = document.getElementById('d3host');
@@ -81,8 +81,42 @@ window.V3 = (() => {
         const pm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.06, RS.guardH, 0.06), matOf(EQ.guard.c), posts.length), o2 = new THREE.Object3D();
         posts.forEach((p, i) => { o2.position.set(p[0], base + RS.guardH/2, -p[1]); o2.updateMatrix(); pm.setMatrixAt(i, o2.matrix); }); scene.add(pm); }
     }
-    // inverters + MDB next to the first area (outside its south-west corner)
-    if (R.sys){ const L0 = R.areas[0], p0 = L0.poly.reduce((b, p) => (p[0]+p[1] < b[0]+b[1] ? p : b));
+    // ห้องอินเวอร์เตอร์ (ผังจาก room.js) วางนอกมุมตะวันตกเฉียงใต้ของพื้นที่แรก
+    roomC = null;
+    if (R.room){ const L = R.room, q = window.ROOM_SPEC, p0 = R.areas[0].poly.reduce((b, p) => (p[0]+p[1] < b[0]+b[1] ? p : b));
+      const ox = p0[0] - 3 - L.W, oy = p0[1] - 3 - L.D, base = L.type === 'out' ? 0.1 : 0.02;
+      const bx = (x, y, z, w, d, h, color, o = {}) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d),
+          o.op ? new THREE.MeshStandardMaterial({color, transparent:true, opacity:o.op, roughness:0.8, side:THREE.DoubleSide, depthWrite:false}) : matOf(color, o.metal ?? 0.3));
+        m.position.set(ox + x + w/2, z + h/2, -(oy + y + d/2)); m.castShadow = !o.op; m.receiveShadow = true; scene.add(m); return m; };
+      if (L.type === 'out') bx(0, 0, 0, L.W, L.D, 0.1, 0xb9b4aa);
+      else bx(0, 0, 0, L.W, L.D, 0.02, 0xd6d9de);
+      // รั้วเชนลิงก์ (แผงโปร่ง + เสา) เว้นช่องประตูด้านหน้า
+      const fH = q.fenceH, [dx, dw] = L.P.door, fc = EQ.fence.c, side = (x1, y1, x2, y2) => { const len = Math.hypot(x2-x1, y2-y1); if (len < 0.05) return;
+        const along = Math.abs(x2 - x1) > Math.abs(y2 - y1);
+        bx(Math.min(x1, x2), Math.min(y1, y2), base, along ? len : 0.02, along ? 0.02 : len, fH, EQ.fence.c2, {op:0.28});
+        const k = Math.max(1, Math.ceil(len/2.5)); for (let i = 0; i <= k; i++){ const t = i/k; bx(x1 + (x2-x1)*t - 0.025, y1 + (y2-y1)*t - 0.025, base, 0.05, 0.05, fH, fc, {metal:0.5}); }
+        bx(Math.min(x1, x2) - 0.01, Math.min(y1, y2) - 0.01, base + fH - 0.03, along ? len : 0.03, along ? 0.03 : len, 0.03, fc); };
+      side(0, 0, dx, 0); side(dx + dw, 0, L.W, 0); side(0, 0, 0, L.D); side(L.W, 0, L.W, L.D); side(0, L.D, L.W, L.D);
+      bx(dx + 0.02, -0.02, base, dw - 0.04, 0.03, fH - 0.05, EQ.fence.c2, {op:0.45});
+      // หลังคาเพิงหมาแหงน (สูงด้าน x = 0 ลาดลงไปด้าน x = W)
+      if (L.type === 'out'){ const o = q.roofOver, span = L.W + 2*o, drop = q.roofHi - q.roofLo, ang = Math.atan2(drop, span);
+        const rf = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(span, drop), 0.04, L.D + 2*o), new THREE.MeshStandardMaterial({color:EQ.roof.c2, metalness:0.4, roughness:0.5, side:THREE.DoubleSide}));
+        rf.position.set(ox + L.W/2, (q.roofHi + q.roofLo)/2, -(oy + L.D/2)); rf.rotation.z = -ang; rf.castShadow = true; scene.add(rf);
+        const zAt = x => q.roofHi - drop*(x + o)/span, nx = Math.max(1, Math.ceil(L.W/q.roofPost));
+        for (let i = 0; i <= nx; i++){ const x = L.W*i/nx; for (const y of [0, L.D]) bx(x - 0.05, y - 0.05, 0, 0.1, 0.1, zAt(x) - 0.02, EQ.roof.c, {metal:0.5}); } }
+      // โครงเหล็กรางน้ำ: เสา + ราง 2 ชั้นต่อด้าน
+      const fl = L.fEnd - L.x0, k = Math.max(1, Math.ceil(fl/q.postEvery));
+      for (const [fx, fy, fw, fd] of L.P.frame){
+        for (let i = 0; i <= k; i++) bx(fx + fw*i/k - 0.05, fy, base, 0.1, fd, q.frameH, EQ.frame.c, {metal:0.5});
+        for (const z of [L.bottom + 0.12, L.top - 0.12]) bx(fx, fy, base + z - 0.025, fw, fd, 0.05, EQ.frame.c2, {metal:0.5}); }
+      if (L.mode === 2){ const t = L.P.tray; bx(t[0], t[1], base + q.frameH - 0.15, t[2], t[3], 0.1, EQ.tray.c); bx(t[0], t[1], base + 0.1, 0.3, t[3], q.frameH - 0.2, EQ.tray.c); }
+      else { const f = L.P.frame[0]; bx(f[0], f[1] - 0.15, base + q.frameH - 0.1, f[2], 0.4, 0.1, EQ.tray.c); }
+      for (const v of L.P.inv) bx(v.x, v.y, base + L.bottom, v.w, v.d, L.h, EQ.inv.c, {metal:0.2});
+      for (const cb of L.P.cab) bx(cb.x, cb.y, base + 1.2, cb.w, cb.d, cb.h, EQ[cb.k].c);
+      const m = L.P.mdb; bx(m[0], m[1], base, m[2], m[3], L.mdb.h, EQ.mdb.c);
+      roomC = {x:ox + L.W/2, z:-(oy + L.D/2), s:Math.max(L.W, L.D)};
+    }
+    else if (R.sys){ const L0 = R.areas[0], p0 = L0.poly.reduce((b, p) => (p[0]+p[1] < b[0]+b[1] ? p : b));
       const ig = new THREE.BoxGeometry(0.65, 0.9, 0.3), im = new THREE.MeshStandardMaterial({color:EQ.inv.c, roughness:0.45, metalness:0.2});
       for (let i=0; i<R.sys.n; i++){ const b = new THREE.Mesh(ig, im); b.position.set(p0[0] - 1.5 - i*0.9, 1.2, -p0[1] + 1.5); b.castShadow = true; scene.add(b); }
       const mdb = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.9, 0.5), new THREE.MeshStandardMaterial({color:EQ.mdb.c})); mdb.position.set(p0[0] - 1.5 - R.sys.n*0.9 - 0.8, 0.95, -p0[1] + 1.5); mdb.castShadow = true; scene.add(mdb);
@@ -92,7 +126,9 @@ window.V3 = (() => {
   function pip(p, poly){ let c = false; for (let i=0, j=poly.length-1; i<poly.length; j=i++){ const a = poly[i], b = poly[j];
     if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1]) + a[0]) c = !c; } return c; }
   function applySat(){ if (!ground) return; const m = ground.material; m.map = satOn ? satTex : null; m.color.set(satOn && satTex ? 0xffffff : 0x9aa7a0); m.needsUpdate = true; }
-  function view(kind){ if (!box) return; const cx = (box.x0+box.x1)/2, cz = -(box.y0+box.y1)/2, s = Math.max(box.x1-box.x0, box.y1-box.y0);
+  function view(kind){ if (!box) return;
+    if (kind === 'room'){ if (!roomC) return; const s = roomC.s; ctl.target.set(roomC.x, 1, roomC.z); cam.position.set(roomC.x - s*0.9, s*0.9 + 2, roomC.z + s*1.3); cam.updateProjectionMatrix(); ctl.update(); return; }
+    const cx = (box.x0+box.x1)/2, cz = -(box.y0+box.y1)/2, s = Math.max(box.x1-box.x0, box.y1-box.y0);
     ctl.target.set(cx, 0, cz);
     if (kind === 'top') cam.position.set(cx, s*1.15, cz + 0.01); else cam.position.set(cx + s*0.45, s*0.55, cz + s*0.75);
     cam.updateProjectionMatrix(); ctl.update(); }
@@ -101,19 +137,20 @@ window.V3 = (() => {
     if (!ok()){ msg.textContent = 'โหลดไลบรารี 3D ไม่ได้ (ต้องต่ออินเทอร์เน็ต)'; return; }
     if (!R || !R.areas || !R.areas.length){ msg.style.display = ''; if (rnd) rnd.domElement.style.display = 'none'; return; }
     msg.style.display = 'none'; if (!rnd) init(); rnd.domElement.style.display = '';
-    const k = JSON.stringify([S.areas, S.cfg, R.N]); if (k !== key){ key = k; build(R, S); }
+    const k = JSON.stringify([S.areas, S.cfg, R.N, S.room]); if (k !== key){ key = k; build(R, S); }
     resize();
   }
   async function snap(R, S){
     if (!ok() || !R || !R.areas.length) return null;
     if (!rnd) init();
-    const k = JSON.stringify([S.areas, S.cfg, R.N]); if (k !== key){ key = k; build(R, S); }
+    const k = JSON.stringify([S.areas, S.cfg, R.N, S.room]); if (k !== key){ key = k; build(R, S); }
     await Promise.race([satP, new Promise(r => setTimeout(r, 8000))]);
     const w = 1600, h = 900; rnd.setSize(w, h, false); cam.aspect = w/h; cam.updateProjectionMatrix(); rnd.render(scene, cam);
     const u = rnd.domElement.toDataURL('image/jpeg', 0.9); resize(); return u;
   }
   document.getElementById('v3top').onclick = () => view('top');
   document.getElementById('v3iso').onclick = () => view('iso');
+  document.getElementById('v3room').onclick = () => view('room');
   document.getElementById('v3sat').onclick = () => { satOn = !satOn; applySat(); };
   document.getElementById('v3png').onclick = () => { if (!rnd) return; const a = document.createElement('a'); a.href = rnd.domElement.toDataURL('image/jpeg', 0.92); a.download = '3D_' + new Date().toLocaleDateString('sv') + '.jpg'; a.click(); };
   return {show, snap};

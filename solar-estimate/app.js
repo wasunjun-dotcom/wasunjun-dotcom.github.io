@@ -13,7 +13,7 @@ const dirName = d => DIRS[Math.round(((d % 360) + 360) % 360 / 45) % 8];
 /* ---------- state & storage ---------- */
 const LS = 'pws-est-v1';
 const newProject = () => ({id:uid(), name:'โครงการใหม่', customer:'', created:Date.now(), center:[13.7563,100.5018], zoom:17,
-  areas:[], cfg:{...DEF_CFG}, boqEdit:{}, priceEdit:{}, markup:15, vat:7,
+  areas:[], cfg:{...DEF_CFG}, boqEdit:{}, priceEdit:{}, markup:15, vat:7, room:{type:'out', W:0, D:0},
   cmod:{wp:600, L:2.278, W:1.134, voc:52, vmp:43.5, isc:14.5, imp:13.8, tc:-0.25},
   cinv:{name:'กำหนดเอง', ac:50, ph:3, vmax:1100, vmin:200, vmpp:1000, mppt:4, spm:2, isc:40}});
 const loadAll = () => { try { return JSON.parse(localStorage.getItem(LS) || '{}'); } catch(e) { return {}; } };
@@ -278,6 +278,8 @@ function calc(){
     if (!s.iscOk) out.warn.push(`กระแสต่อ MPPT ${fmt(s.perMppt*mod.isc,1)} A เกินพิกัด ${s.iv.isc} A — ตรวจสอบรุ่นอินเวอร์เตอร์`);
     if (s.ratio > 1.35) out.warn.push(`DC/AC = ${fmt(s.ratio,2)} สูง อาจเกิด clipping`); }
   if (c.limit > 0 && mods.length*mod.wp/1000 > c.limit) out.warn.push(`จำกัดกำลังที่ ${fmt(c.limit,2)} kWp (พื้นที่วางได้ ${fmt(mods.length*mod.wp/1000,2)} kWp)`);
+  out.room = out.sys && window.ROOM ? ROOM.layout(out.sys, S.room || {}) : null;
+  if (out.room && !out.room.fit) out.warn.push('ห้องอินเวอร์เตอร์: ' + out.room.msgs[0]);
   out.boq = makeBoq(out);
   return out;
 }
@@ -429,6 +431,21 @@ function makeBoq(o){
     add(SW, 'pvalve', 'บอลวาล์ว + เช็ควาล์วต้นทาง', 'ต่อจากปั๊มน้ำเดิม', 1, 'ชุด');
     sec.push(SW);
   }
+  const RM = o.room;
+  if (RM){ const SR = {t:'ห้องอินเวอร์เตอร์', items:[]}, q = RM.qty, RQ = window.ROOM_SPEC;
+    add(SR, 'rcch', 'โครงเหล็กรางน้ำ C 100×50×20×2.3 มม. แขวนอินเวอร์เตอร์', `${RM.mode === 2 ? `2 ด้านหลังชนกัน (${RQ.railsPerFace*2} ราง)` : `ด้านเดียว (${RQ.railsPerFace} ราง)`} ยาว ${fmt(q.frameLen,1)} ม. · เสา ${q.posts} ต้น สูง ${RQ.frameH} ม. · ทาสีกันสนิม`, q.cch, 'ม.', 'ประมาณการ');
+    add(SR, 'rbase', 'เพลทฐานเสาโครง + พุกเคมี', '', q.bases, 'จุด');
+    add(SR, 'rhw', 'ขายึดอินเวอร์เตอร์ + น็อต', `ติดตั้งตามระยะใน Installation manual`, RM.n, 'ชุด');
+    add(SR, 'rtray', 'รางเคเบิล HDG 400×100 มม. มีฝา', RM.mode === 2 ? 'ช่องรางสายไฟกลางโครง + ทางลงตู้ MDB' : 'ตามแนวบนโครง + ทางลงตู้ MDB', q.trayM, 'ม.', 'ประมาณการ');
+    if (n === 1) add(SR, 'rmdb', 'ตู้ MDB ระบบโซลาร์', 'ตู้เหล็กพร้อมบัสบาร์ (เบรกเกอร์อยู่ในหมวด AC)', 1, 'ตู้', '', PR.acbox, 'acbox');
+    add(SR, 'rlog', 'ตู้ SmartLogger / อุปกรณ์สื่อสาร', 'ตู้กันน้ำ ติดบนโครง', 1, 'ตู้');
+    add(SR, 'rsvc', 'ตู้ไฟเซอร์วิส', 'เบรกเกอร์ย่อย + เต้ารับ + ไฟส่องสว่าง', 1, 'ตู้');
+    add(SR, 'rfence', `รั้วเชนลิงก์ สูง ${RQ.fenceH} ม.`, `รอบห้อง ${fmt(RM.W,1)}×${fmt(RM.D,1)} ม.`, q.fence, 'ม.');
+    add(SR, 'rdoor', 'ประตูรั้วเชนลิงก์ + กุญแจ', `กว้าง ${RQ.door} ม.`, 1, 'ชุด');
+    if (RM.type === 'out'){
+      add(SR, 'rroof', 'หลังคาเมทัลชีททรงเพิงหมาแหงน', `รวมโครงเหล็กและเสา · ยื่นชายคา ${RQ.roofOver} ม. รอบด้าน`, q.roof, 'ตร.ม.', 'ประมาณการ');
+      add(SR, 'rslab', 'พื้นคอนกรีตเสริมเหล็ก หนา 10 ซม.', '', q.slab, 'ตร.ม.', 'ประมาณการ'); }
+    sec.push(SR); }
   const kw = o.kwp, lump = (min, perKw) => Math.max(min, perKw*kw);
   add(S6, 'mdb', 'งานปรับปรุง MDB / จุดเชื่อมต่อ', '', 1, 'งาน', '', lump(15000, 120), 'mdb');
   add(S6, 'test', 'ทดสอบและ Commissioning', 'Insulation, Voc, Isc, Earth, Anti-islanding', 1, 'งาน', '', lump(10000, 200), 'test');
@@ -467,7 +484,7 @@ legendCtl.onAdd = () => { const d = L.DomUtil.create('div', 'legend'); d.id = 'm
 legendCtl.addTo(map);
 function drawLegend(){ const d = $('#mapLegend'); if (!d) return; const k = legendKeys();
   d.innerHTML = k.length ? `<b>สัญลักษณ์</b>${legendHtml(k)}` : ''; d.style.display = k.length ? '' : 'none';
-  const l3 = $('#d3legend'); if (l3) l3.innerHTML = legendHtml(legendKeys(R?.sys ? ['inv','mdb'] : [])); }
+  const l3 = $('#d3legend'); if (l3) l3.innerHTML = legendHtml(legendKeys(R?.room ? roomKeys(R.room).filter(k => k !== 'clr') : R?.sys ? ['inv','mdb'] : [])); }
 map.on('moveend', () => { const c = map.getCenter(); S.center = [c.lat, c.lng]; S.zoom = map.getZoom(); updateEarth(); save(); });
 function updateEarth(){ const c = map.getCenter(); $('#gearth').href = `https://earth.google.com/web/@${c.lat.toFixed(6)},${c.lng.toFixed(6)},30a,250d,35y,0h,0t,0r`; }
 
@@ -644,13 +661,62 @@ document.addEventListener('change', e => {
       ['group','sgap','ridge','ridgeSb','wk','life','pipe','tray','guard'].forEach(k => delete a[k]); }
     structural = ['mount','face','group','ridge','orient'].includes(k2); }
   else if (root === 'proj'){ S[k1] = v; structural = true; }
+  else if (root === 'room'){ S.room = {...(S.room || {}), [k1]:el.type === 'number' ? Math.max(0, v) : v}; }
   compute(); if (structural) renderForms(); else renderResults();
+  if (root === 'room' || tab === 'room') renderRoom();
 });
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return; const id = b.dataset.id, a = S.areas.find(x => x.id === id);
   if (b.dataset.act === 'del' && a){ S.areas = S.areas.filter(x => x.id !== id); if (selId === id) selId = null; compute(); renderForms(); toast('ลบ ' + a.name + ' แล้ว'); }
   if (b.dataset.act === 'zoom' && a){ selId = id; setTab('map'); setTimeout(() => map.fitBounds(L.polygon(a.pts).getBounds(), {padding:[40,40], maxZoom:20}), 60); drawAreas(); renderForms(); }
 });
+
+/* ---------- ห้องอินเวอร์เตอร์ ---------- */
+let photoCache = {}, photoPid = null, photoSlot = null;
+async function loadPhotos(){ if (photoPid !== S.id){ photoPid = S.id; photoCache = window.ROOM ? await ROOM.photos.all(S.id) : {}; } return photoCache; }
+const roomKeys = L => ['frame','inv','mdb','logger','svc','rtray','clr','fence', ...(L?.type === 'out' ? ['roof'] : [])];
+const mm = v => Math.round(v*1000);
+function roomInfo(L){
+  const c = L.c, rq = L.req;
+  return `<dl class="kv">
+    <dt>อินเวอร์เตอร์</dt><dd>${esc(L.iv.name)} × ${L.n} (ขนาด ${mm(L.w)}×${mm(L.h)}×${mm(L.d)} มม.)</dd>
+    <dt>การวาง</dt><dd>${L.mode === 2 ? `2 ด้านหลังชนกัน — ด้าน A ${L.nA} เครื่อง · ด้าน B ${L.nB} เครื่อง · ช่องรางสายไฟ ${mm(L.gap - 2*window.ROOM_SPEC.frameD)} มม.` : `ด้านเดียว ${L.nA} เครื่อง`}</dd>
+    <dt>ขนาดห้อง</dt><dd>${fmt(L.W,1)} × ${fmt(L.D,1)} ม. ${L.auto ? '(แอปเสนอ — ใส่ขนาดจริงจากหน้างานเพื่อตรวจ)' : '(จากหน้างาน)'}</dd>
+    <dt>ขนาดขั้นต่ำ</dt><dd>ด้านเดียว ${fmt(rq.LS,1)}×${fmt(rq.DS,1)} ม. · 2 ด้าน ${fmt(rq.LD,1)}×${fmt(rq.DD,1)} ม.</dd>
+    <dt>ระยะตามคู่มือ</dt><dd>ข้าง ${mm(c.side)} · บน ${mm(c.top)} · ล่าง ${mm(c.bottom)} · หน้า ${mm(c.front)} · หลังชนกัน ${mm(c.b2b)} มม.<br><small>${esc(c.src)}</small></dd>
+    <dt>ตู้</dt><dd>MDB ${mm(L.mdb.w)}×${mm(L.mdb.h)}×${mm(L.mdb.d)} มม. (กระแสรวม ≈ ${fmt(L.It)} A) · SmartLogger · ตู้ไฟเซอร์วิส</dd>
+    <dt>ห้อง</dt><dd>${L.type === 'out' ? 'นอกอาคาร: รั้วเชนลิงก์ + ประตู + หลังคาเมทัลชีทเพิงหมาแหงน + พื้นคอนกรีต' : 'ในอาคาร: รั้วเชนลิงก์ + ประตู ไม่มีหลังคา'}</dd>
+  </dl>${L.msgs.map(m => `<div class="warn ${L.fit ? '' : 'err'}">${esc(m)}</div>`).join('')}`;
+}
+async function renderRoom(){
+  const L = R?.room, rm = S.room || {}, ph = await loadPhotos();
+  $('#roomHead').innerHTML = `<div class="grid">
+    <div class="full">${sel('room.type', rm.type || 'out', 'ตำแหน่งห้องอินเวอร์เตอร์', [['out','นอกอาคาร — รั้วเชนลิงก์ + หลังคาเมทัลชีทเพิงหมาแหงน'],['in','ในอาคาร — รั้วเชนลิงก์มีประตู ไม่มีหลังคา']])}</div>
+    ${num('room.W', rm.W || 0, 'ความยาวพื้นที่ (ม.) · 0 = ให้แอปเสนอ', '0.1', 'min="0"')}
+    ${num('room.D', rm.D || 0, 'ความลึกพื้นที่ (ม.) · 0 = ให้แอปเสนอ', '0.1', 'min="0"')}</div>
+    ${L ? roomInfo(L) : '<p class="note">ยังไม่มีอินเวอร์เตอร์ — ขีดพื้นที่และออกแบบระบบในแท็บ 1–2 ก่อน</p>'}`;
+  const S2 = ROOM.SLOTS, req = S2.filter(s => s.req), have = k => !!ph[k];
+  const slot = s => `<figure class="ph ${s.req ? 'req' : ''} ${have(s.k) ? 'has' : ''}">
+    <button class="thumb" data-ph="${s.k}" data-pa="${have(s.k) ? 'view' : 'pick'}" aria-label="${esc(s.t)}">${have(s.k) ? `<img src="${ph[s.k]}" alt="">` : '<span>+ เพิ่มภาพ</span>'}</button>
+    <figcaption><b>${esc(s.t)}</b>${s.req ? ' <em>จำเป็น</em>' : ''}${s.h ? `<small>${esc(s.h)}</small>` : ''}
+    ${have(s.k) ? `<span class="pact"><button data-ph="${s.k}" data-pa="pick">เปลี่ยน</button><button class="b-del" data-ph="${s.k}" data-pa="del">ลบ</button></span>` : ''}</figcaption></figure>`;
+  const nReq = req.filter(s => have(s.k)).length, nOpt = S2.filter(s => !s.req && have(s.k)).length;
+  $('#roomPhotos').innerHTML = `<p class="pcount"><b class="${nReq < req.length ? 'bad' : 'ok'}">ภาพจำเป็น ${nReq}/${req.length}</b> · ภาพเพิ่มเติม ${nOpt}/${S2.length - req.length}</p>
+    <h3>ภาพที่จำเป็น (อย่างน้อย 2 ภาพ)</h3><div class="phgrid">${req.map(slot).join('')}</div>
+    <h3>ภายนอกอาคาร 4 ด้าน (ถ้าถ่ายได้)</h3><div class="phgrid">${S2.filter(s => s.g === 'ext').map(slot).join('')}</div>
+    <h3>ภายในอาคาร 4 ด้าน (ถ้าถ่ายได้)</h3><div class="phgrid">${S2.filter(s => s.g === 'int').map(slot).join('')}</div>
+    <p class="note">ภาพย่อเหลือด้านยาว 1,600 px และเก็บในเครื่องนี้เท่านั้น (ไม่รวมในไฟล์ .json) · ใช้ประกอบรายงาน PDF</p>`;
+  $('#roomPlan').innerHTML = L ? `${ROOM.plan(L)}<div class="legend inline">${legendHtml(roomKeys(L))}</div>${ROOM.elev(L)}` : '<p class="note">ยังไม่มีผัง</p>';
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-pa]'); if (!b) return; const k = b.dataset.ph, act = b.dataset.pa;
+  if (act === 'pick'){ photoSlot = k; $('#photoFile').click(); }
+  if (act === 'del'){ await ROOM.photos.del(S.id, k); delete photoCache[k]; renderRoom(); toast('ลบภาพแล้ว'); }
+  if (act === 'view'){ const s = ROOM.SLOTS.find(x => x.k === k); openDlg(`<h3 style="margin-top:0">${esc(s.t)}</h3><img src="${photoCache[k]}" style="width:100%;border-radius:10px" alt=""><p><button onclick="this.closest('dialog').close()">ปิด</button></p>`); }
+});
+$('#photoFile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f || !photoSlot) return;
+  try { const u = await ROOM.shrink(f); await ROOM.photos.put(S.id, photoSlot, u); photoCache[photoSlot] = u; renderRoom(); toast('บันทึกภาพแล้ว'); }
+  catch(err){ toast('บันทึกภาพไม่ได้: ' + (err.message || err)); } };
 
 /* ---------- BOQ table & exports ---------- */
 // ราคาที่จำไว้ (ใช้กับทุกโครงการในเครื่องนี้): key = bk ของรายการ
@@ -788,7 +854,11 @@ $('#png2d').onclick = async () => { const u = await layoutImage(); if (!u) retur
 $('#report').onclick = async () => {
   if (!R?.N) return toast('ยังไม่มีผลคำนวณ');
   toast('กำลังสร้างรายงาน…');
-  const img2 = await layoutImage(), img3 = window.V3 ? await V3.snap(R, S) : null;
+  const img2 = await layoutImage(), img3 = window.V3 ? await V3.snap(R, S) : null, ph = await loadPhotos();
+  const RMr = R.room, phs = window.ROOM ? ROOM.SLOTS.filter(s => ph[s.k]) : [];
+  const roomHtml = RMr ? `<h2 class="pg">ห้องอินเวอร์เตอร์</h2><div class="rp-room">${roomInfo(RMr)}</div>
+    <div class="rp-svg">${ROOM.plan(RMr, 700)}</div><div class="rp-legend">${legendHtml(roomKeys(RMr))}</div><div class="rp-svg">${ROOM.elev(RMr, 700)}</div>
+    ${phs.length ? `<h2 class="pg">ภาพหน้างาน</h2><div class="rp-photos">${phs.map(s => `<figure><img src="${ph[s.k]}" alt=""><figcaption>${esc(s.t)}</figcaption></figure>`).join('')}</div>` : ''}` : '';
   const r = R, sys = r.sys, mod = getMod(), rows = boqRows(); let i = 0;
   const c = S.areas.flatMap(a => a.pts), lat = c.reduce((s,p) => s+p[0], 0)/c.length, lng = c.reduce((s,p) => s+p[1], 0)/c.length;
   const T0 = boqTotals(rows);
@@ -809,7 +879,8 @@ $('#report').onclick = async () => {
     ${r.areas.map(L => `<tr><th>${esc(L.a.name)}</th><td>${esc(MOUNT[L.a.mount].name)} · ${fmtArea(L.m2)} · ${L.mods.filter(m => m.on).length} แผง · เอียง ${L.a.tilt}° หันทิศ${dirName(L.face)} (${fmt(L.face)}°)</td></tr>`).join('')}
     </tbody></table>${r.warn.map(w => `<p class="rp-warn">⚠ ${esc(w)}</p>`).join('')}
     ${img2 ? `<h2>ผังวางแผงบนภาพดาวเทียม</h2><img src="${img2}" alt="ผังวางแผง">` : ''}
-    ${img3 ? `<h2 class="pg">ภาพจำลอง 3 มิติ</h2><img src="${img3}" alt="ภาพ 3 มิติ"><div class="rp-legend">${legendHtml(legendKeys(['inv','mdb']))}</div>` : ''}
+    ${img3 ? `<h2 class="pg">ภาพจำลอง 3 มิติ</h2><img src="${img3}" alt="ภาพ 3 มิติ"><div class="rp-legend">${legendHtml(legendKeys(RMr ? roomKeys(RMr).filter(k => k !== 'clr') : ['inv','mdb']))}</div>` : ''}
+    ${roomHtml}
     <h2 class="pg">รายการอุปกรณ์และราคาประมาณการ (BOQ)</h2><table class="rp-boq"><thead><tr><th>#</th><th>รายการ</th><th>รายละเอียด</th><th>จำนวน</th><th>หน่วย</th><th>ราคา/หน่วย</th><th>รวม (บาท)</th></tr></thead><tbody>
     ${rows.map(s => `<tr class="sec"><th colspan="7">${esc(s.t)}</th></tr>` + s.items.map(it => `<tr><td>${++i}</td><td>${esc(it.name)}</td><td>${esc(it.spec)}${it.note ? ' · ' + esc(it.note) : ''}</td><td style="text-align:right">${fmt(it.qty, it.qty % 1 ? 1 : 0)}</td><td>${esc(it.unit)}</td><td style="text-align:right">${fmt(it.p)}</td><td style="text-align:right">${fmt(it.sum)}</td></tr>`).join('')
       + `<tr><td colspan="6" style="text-align:right">รวม${esc(s.t.replace(/^\d+\.\s*/, ' '))}</td><td style="text-align:right"><b>${fmt(s.sum)}</b></td></tr>`).join('')}
@@ -840,7 +911,7 @@ $('#btnProj').onclick = () => {
     const all2 = loadAll(); delete all2[S.id]; saveAll(all2); const nx = Object.values(all2)[0]; openProject(nx || newProject()); $('#dlg').close(); toast('ลบแล้ว'); });
   document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => { const p = loadAll()[b.dataset.open]; if (p){ openProject(p); $('#dlg').close(); } });
 };
-function openProject(p){ S = Object.assign(newProject(), p, {cfg:{...DEF_CFG, ...p.cfg}}); selId = null; map.setView(S.center, S.zoom); save(); compute(); renderForms();
+function openProject(p){ S = Object.assign(newProject(), p, {cfg:{...DEF_CFG, ...p.cfg}}); selId = null; photoPid = null; map.setView(S.center, S.zoom); save(); compute(); renderForms();
   if (S.areas.length) setTimeout(() => map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBounds(), {padding:[40,40], maxZoom:20}), 50); }
 $('#importFile').onchange = async e => { const f = e.target.files[0]; if (!f) return;
   try { const p = JSON.parse(await f.text()); if (!Array.isArray(p.areas)) throw 0; p.id = p.id || uid(); openProject(p); $('#dlg').open && $('#dlg').close(); toast('นำเข้าแล้ว'); }
@@ -851,10 +922,11 @@ let tab = 'map';
 function setTab(t){ tab = t; document.body.dataset.tab = t; document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
   if (t === 'map' || t === 'design') setTimeout(() => map.invalidateSize(), 30);
   if (t === 'd3') window.V3 && V3.show(R, S);
-  if (t === 'boq') renderBoq(); }
+  if (t === 'boq') renderBoq();
+  if (t === 'room') renderRoom(); }
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => setTab(b.dataset.t));
 
-function compute(){ R = calc(); drawAreas(); drawMods(); drawLegend(); renderResults(); if (tab === 'boq') renderBoq(); if (tab === 'd3' && window.V3) V3.show(R, S); save(); }
+function compute(){ R = calc(); drawAreas(); drawMods(); drawLegend(); renderResults(); if (tab === 'boq') renderBoq(); if (tab === 'room') renderRoom(); if (tab === 'd3' && window.V3) V3.show(R, S); save(); }
 window.PWS = {get R(){ return R; }, get S(){ return S; }, compute, map};
 
 updateEarth(); compute(); renderForms();

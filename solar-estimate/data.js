@@ -27,6 +27,40 @@ window.INVERTERS = [
   {id:'s110', brand:'Solis',  name:'S6-GC110K',         ac:110, ph:3, vmax:1100, vmin:180, vmpp:1000, mppt:10, spm:2, isc:40}
 ];
 
+// ขนาดตัวเครื่อง กว้าง×สูง×ลึก (ม.) จาก datasheet — ใช้วางผังห้องอินเวอร์เตอร์ (ตรวจกับ datasheet รุ่นที่ใช้จริง)
+window.INV_DIM = {
+  h5:[0.365,0.365,0.156], h6:[0.365,0.365,0.156], h10:[0.525,0.470,0.166], h20:[0.525,0.470,0.262],
+  h30:[0.640,0.530,0.270], h50:[0.640,0.530,0.270], h100:[1.035,0.700,0.365],
+  s6:[0.333,0.505,0.249], s10:[0.310,0.563,0.219], s30:[0.647,0.629,0.252], s50:[0.691,0.578,0.338], s110:[1.065,0.567,0.344],
+  custom:[0.700,0.600,0.300]
+};
+// ระยะว่างรอบเครื่องตาม Installation manual (ม.): side = ซ้าย/ขวา และระหว่างเครื่อง, top/bottom = บน/ล่าง,
+// front = ด้านหน้า (ทางเดินบำรุงรักษา), b2b = ระยะระหว่างเครื่องเมื่อแขวนหลังชนกันบนโครงเดียว
+// Huawei SUN2000-50KTL-M3 User Manual (ธ.ค. 2026): ซ้าย/ขวา ≥300, บน ≥500, ล่าง ≥600, หน้า ≥1000 มม., หลังชนกัน ≥500 มม.
+// Solis S5-GC: ≥500 มม. รอบเครื่อง (ค่าทั่วไปจากคู่มือรุ่น 25–50K — ตรวจคู่มือรุ่นที่ใช้จริง)
+window.INV_CLR = {
+  Huawei:{side:0.3, top:0.5, bottom:0.6, front:1.0, b2b:0.5, src:'Huawei SUN2000-50KTL-M3 User Manual: Installation Clearance Requirements'},
+  Solis: {side:0.5, top:0.5, bottom:0.5, front:1.0, b2b:0.5, src:'Solis S5-GC (25-50)K Manual: ≥500 mm รอบเครื่อง (ตรวจคู่มือรุ่นที่ใช้)'},
+  '':    {side:0.5, top:0.5, bottom:0.6, front:1.0, b2b:0.5, src:'ค่าทั่วไป — ตรวจกับ Installation manual'}
+};
+// ห้องอินเวอร์เตอร์: โครงเหล็กรางน้ำ (C-channel) แขวนอินเวอร์เตอร์ + ตู้ MDB 1 ตู้ + ตู้ SmartLogger + ตู้ไฟเซอร์วิส
+// ในอาคาร = รั้วเชนลิงก์มีประตู ไม่มีหลังคา, นอกอาคาร = รั้วเชนลิงก์ + หลังคาเมทัลชีททรงเพิงหมาแหงน + พื้นคอนกรีต
+window.ROOM_SPEC = {
+  tray:0.4,          // ช่องรางสายไฟกลางโครง (หลังชนกัน) อย่างน้อย 0.4 ม. (ใช้ค่ามากกว่าระหว่างนี้กับ b2b ของคู่มือ)
+  frameD:0.1,        // ความลึกโครงเหล็กรางน้ำ C 100×50 มม.
+  frameH:2.2,        // ความสูงเสาโครง
+  postEvery:1.5,     // ระยะเสาโครง
+  railsPerFace:2,    // รางแขวนต่อด้าน (บน/ล่าง) — 2 ด้าน = 4 ราง
+  margin:0.15,       // ระยะห่างจากรั้วถึงอุปกรณ์
+  endPass:0.7,       // ทางเดินอ้อมปลายโครง (กรณีวาง 2 ด้าน)
+  mdbGap:0.3,        // ระยะ MDB ถึงโครง
+  cabSlot:0.55,      // ช่องบนโครงสำหรับตู้ SmartLogger / ตู้ไฟเซอร์วิส (รวมระยะข้าง)
+  logger:[0.40,0.50,0.20], svc:[0.40,0.50,0.15],   // ขนาดตู้ กว้าง×สูง×ลึก (ม.)
+  fenceH:2.0, door:0.9, roofOver:0.3, roofHi:3.0, roofLo:2.6, roofPost:3.0
+};
+// ตู้ MDB ตามกระแสรวม (A): [กระแสสูงสุด, กว้าง, สูง, ลึก]
+window.MDB_SIZE = [[250,0.8,1.8,0.4],[630,1.0,2.0,0.5],[1600,1.2,2.1,0.6],[99999,1.6,2.2,0.8]];
+
 // รูปแบบการติดตั้ง: tilt = มุมเอียง (°), orient P=แนวตั้ง L=แนวนอน, rows = จำนวนแผงซ้อนในโต๊ะ,
 // setback = ระยะร่นจากขอบ (ม.), height = ความสูงหลังคา (ม.), walk = ทางเดินทุกกี่แถว (0=ไม่มี),
 // sun = มุมแดดต่ำสุดที่ไม่ให้แถวบังกัน (° , 0 = ติดชิดไม่เว้นระยะเงา), lift = ความสูงแผงจากผิว (ม.)
@@ -65,7 +99,14 @@ window.EQUIP = (() => {
     life:  {name:'สายไลฟ์ไลน์ (Lifeline)', c:'#0a3cff', c2:'#7d9bff'},
     guard: {name:'ราวกันตก (เสาทุก 3 ม.)', c:'#d62f5b', c2:'#ff7aa0'},
     inv:   {name:'อินเวอร์เตอร์', c:'#7c4dff', c2:'#b9a2ff'},
-    mdb:   {name:'ตู้ไฟ MDB / ตู้ AC', c:'#55606e', c2:'#9aa6b2'}
+    mdb:   {name:'ตู้ไฟ MDB / ตู้ AC', c:'#55606e', c2:'#9aa6b2'},
+    frame: {name:'โครงเหล็กรางน้ำ C แขวนอินเวอร์เตอร์', c:'#3d5a80', c2:'#98c1d9'},
+    rtray: {name:'รางสายไฟ HDG 400×100 (ห้อง INV)', c:'#f08c00', c2:'#ffc061'},
+    logger:{name:'ตู้ SmartLogger', c:'#00a884', c2:'#7ff0d3'},
+    svc:   {name:'ตู้ไฟเซอร์วิส', c:'#c2410c', c2:'#fdba74'},
+    fence: {name:'รั้วเชนลิงก์ + ประตู', c:'#6b7785', c2:'#c9d2dc'},
+    roof:  {name:'หลังคาเมทัลชีท (เพิงหมาแหงน)', c:'#8a94a3', c2:'#e3e8ee'},
+    clr:   {name:'ระยะว่างตามคู่มือ (ห้ามวางของ)', c:'#16a34a', c2:'#bbf7d0'}
   };
   const G = (k, c, c2) => `<defs><linearGradient id="g-${k}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c2}"/><stop offset="1" stop-color="${c}"/></linearGradient></defs>`;
   const body = {
@@ -78,6 +119,13 @@ window.EQUIP = (() => {
     life:  (c, g) => `<path d="M4 9q8 4 16 0" fill="none" stroke="${g}" stroke-width="2.2"/><path d="M4 7v13M20 7v13" stroke="${c}" stroke-width="2.4" stroke-linecap="round"/><path d="M12 11v4" stroke="${c}" stroke-width="1.4"/><path d="M10 15h4l-.6 3h-2.8z" fill="${c}"/>`,
     guard: (c, g) => `<path d="M3 7h18M3 12.5h18" stroke="${g}" stroke-width="2.4" stroke-linecap="round"/><path d="M4 6v14M12 6v14M20 6v14" stroke="${c}" stroke-width="2.4" stroke-linecap="round"/>`,
     inv:   (c, g) => `<rect x="4" y="3" width="16" height="18" rx="2.5" fill="${g}" stroke="${c}" stroke-width="1.2"/><path d="M7 12c1.2-3 2.6-3 3.8 0s2.6 3 3.8 0 2.2-2.4 2.6-1" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="17.5" r="1.2" fill="#fff"/>`,
+    frame: (c, g) => `<path d="M5 3v18M19 3v18" stroke="${c}" stroke-width="2.6"/><path d="M5 8h14M5 16h14" stroke="${g}" stroke-width="2.6"/><rect x="8" y="9.5" width="8" height="5" rx="1" fill="#7c4dff"/>`,
+    rtray: (c, g) => body.tray(c, g),
+    logger:(c, g) => `<rect x="5" y="4" width="14" height="16" rx="2" fill="${g}" stroke="${c}" stroke-width="1.2"/><path d="M8 9h8M8 12h8M8 15h5" stroke="#fff" stroke-width="1.5"/><circle cx="16" cy="15.5" r="1.3" fill="#fff"/>`,
+    svc:   (c, g) => `<rect x="5" y="3" width="14" height="18" rx="2" fill="${g}" stroke="${c}" stroke-width="1.2"/><circle cx="12" cy="10" r="3.2" fill="none" stroke="#fff" stroke-width="1.4"/><path d="M11 9h.01M13 9h.01" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><path d="M9 16h6" stroke="#fff" stroke-width="1.6"/>`,
+    fence: (c, g) => `<rect x="3" y="4" width="18" height="16" fill="${g}" fill-opacity=".35" stroke="${c}" stroke-width="1.6"/><path d="M3 8l12 12M3 14l6 6M9 4l12 12M15 4l6 6M21 8L9 20M21 14l-6 6M15 4L3 16M9 4L3 10" stroke="${c}" stroke-width=".8"/>`,
+    roof:  (c, g) => `<path d="M2 9l20-5v4L2 13z" fill="${g}" stroke="${c}" stroke-width="1.2"/><path d="M5 12v9M19 8v13" stroke="${c}" stroke-width="2"/>`,
+    clr:   (c, g) => `<rect x="3" y="3" width="18" height="18" rx="2" fill="${g}" fill-opacity=".5" stroke="${c}" stroke-width="1.4" stroke-dasharray="3 2"/><path d="M8 12h8M8 12l2-2M8 12l2 2M16 12l-2-2M16 12l-2 2" stroke="${c}" stroke-width="1.4" fill="none"/>`,
     mdb:   (c, g) => `<rect x="5" y="2.5" width="14" height="19" rx="1.5" fill="${g}" stroke="${c}" stroke-width="1.2"/><path d="M12 2.5v19" stroke="#fff" stroke-opacity=".7"/><path d="M8 9h2M14 9h2" stroke="#fff" stroke-width="1.6"/><path d="M12.6 12l-1.6 3h2l-1.6 3" fill="none" stroke="#ffd400" stroke-width="1.3"/>`
   };
   for (const k in E) E[k].svg = S(G(k, E[k].c, E[k].c2) + body[k](E[k].c, `url(#g-${k})`));
@@ -126,5 +174,16 @@ window.PRICES = {
   lpost:1800,   // เสายึดไลฟ์ไลน์ ต่อต้น รวมชุดปลายสาย/ตัวดูดแรง (ประมาณการ) — สายไลฟ์ไลน์ต่อเมตรใช้ life
   grail:650, gpost:950,   // ราวกันตก ต่อเมตร (ท่อ HDG 2 ชั้น) / เสาราว ต่อต้น รวมแผ่นยึด (ประมาณการ)
   tray:650, traysup:180,  // รางเคเบิล HDG 100×100 มม. มีฝา ต่อเมตร / ขายึดราง ต่อชุด (ประมาณการ)
-  pipe:85, pfit:30, tap:450, pvalve:1500   // ท่อ PPR 3/4" PN20 ต่อเมตร / ข้อต่อ+แคลมป์ ต่อเมตรท่อ / ก๊อก / วาล์วต้นทาง (ประมาณการ)
+  pipe:85, pfit:30, tap:450, pvalve:1500,  // ท่อ PPR 3/4" PN20 ต่อเมตร / ข้อต่อ+แคลมป์ ต่อเมตรท่อ / ก๊อก / วาล์วต้นทาง (ประมาณการ)
+  // ห้องอินเวอร์เตอร์ (ประมาณการ — ขอใบเสนอราคาจริง)
+  rcch:160,      // เหล็กรางน้ำ C 100×50×20×2.3 มม. ต่อเมตร รวมทาสีกันสนิม/ซิงค์
+  rbase:450,     // เพลทฐานเสา + พุกเคมี ต่อจุด
+  rhw:350,       // ชุดน็อต/ขายึดอินเวอร์เตอร์ ต่อเครื่อง
+  rtray:1450,    // รางเคเบิล HDG 400×100 มม. มีฝา ต่อเมตร
+  rlog:3500,     // ตู้ SmartLogger (ตู้กันน้ำ IP65 + ปลั๊ก/เบรกเกอร์ย่อย)
+  rsvc:6500,     // ตู้ไฟเซอร์วิส (เบรกเกอร์ย่อย + เต้ารับ + ไฟส่องสว่าง)
+  rfence:850,    // รั้วเชนลิงก์ สูง 2 ม. ต่อเมตร รวมเสา
+  rdoor:6500,    // ประตูรั้วเชนลิงก์ + กุญแจ
+  rroof:1400,    // หลังคาเมทัลชีทเพิงหมาแหงน รวมโครงเหล็ก ต่อ ตร.ม.
+  rslab:1100     // พื้นคอนกรีตเสริมเหล็กหนา 10 ซม. ต่อ ตร.ม.
 };

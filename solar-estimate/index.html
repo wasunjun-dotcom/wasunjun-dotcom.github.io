@@ -21,7 +21,8 @@
   <button data-t="map" class="on">1 พื้นที่</button>
   <button data-t="design">2 ออกแบบ</button>
   <button data-t="d3">3 ภาพ 3D</button>
-  <button data-t="boq">4 BOQ</button>
+  <button data-t="room">4 ห้อง INV</button>
+  <button data-t="boq">5 BOQ</button>
 </nav>
 
 <main>
@@ -64,10 +65,22 @@
     <div class="tools">
       <button id="v3top">มุมบน</button>
       <button id="v3iso">มุมเฉียง</button>
+      <button id="v3room">ห้อง INV</button>
       <button id="v3sat">ภาพดาวเทียม เปิด/ปิด</button>
       <button id="v3png">บันทึกภาพ</button>
     </div>
     <p class="note">ภาพจำลองเพื่อประเมินเบื้องต้น ตัวอาคารเป็นทรงกล่องตามเส้นที่ขีด ความสูงตั้งได้ในแท็บ 2</p>
+  </section>
+
+  <section id="pane-room">
+    <h2>ห้องอินเวอร์เตอร์</h2>
+    <div id="roomHead" class="card"></div>
+    <h2>ภาพหน้างาน</h2>
+    <div id="roomPhotos" class="card"></div>
+    <h2>ผังและรูปด้าน</h2>
+    <div id="roomPlan" class="card"></div>
+    <p class="note">อินเวอร์เตอร์แขวนบนโครงเหล็กรางน้ำ C ระยะว่างรอบเครื่องตาม Installation manual (ค่าใน data.js) ถ้าด้านเดียววางไม่พอจะแขวน 2 ด้านหลังชนกัน ตรงกลางเป็นช่องรางสายไฟอย่างน้อย 400 มม.
+      ใส่ขนาดพื้นที่จริงจากหน้างานเพื่อตรวจว่าวางได้กี่เครื่อง ภาพ 3D ของห้องดูได้ในแท็บ 3 (ปุ่ม "ห้อง INV")</p>
   </section>
 
   <section id="pane-boq">
@@ -90,12 +103,14 @@
 <dialog id="dlg"><div id="dlgBody"></div></dialog>
 <div id="toast" class="hide"></div>
 <input type="file" id="importFile" accept=".json,application/json" class="hide">
+<input type="file" id="photoFile" accept="image/*" class="hide">
 <div id="print"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script src="data.js"></script>
+<script src="room.js"></script>
 <script src="view3d.js"></script>
 <script src="app.js"></script>
 </body>
