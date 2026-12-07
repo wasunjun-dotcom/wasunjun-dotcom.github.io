@@ -108,6 +108,7 @@ window.V3 = (() => {
     }
     // ห้องอินเวอร์เตอร์ (ผังจาก room.js) วางนอกมุมตะวันตกเฉียงใต้ของพื้นที่แรก
     roomC = null; G = null;
+    const buildRoom = R => {   // R = ทั้งโครงการ หรือ อาคารเดียว (ห้อง INV แยกตามอาคาร)
     if (R.room && R.room.cat === 'res'){ const L = R.room, p0 = R.areas[0].poly.reduce((b, p) => (p[0]+p[1] < b[0]+b[1] ? p : b));
       // บ้านพักอาศัย: ผนัง (แนว x) อุปกรณ์ติดผนังหันออกทาง y = 0
       const AW = Math.max(L.AW, L.W), AD = Math.max(L.AD, L.D), ox = 0, oy = 0, wy = AD; roomGroup(R, p0, AW, AD);
@@ -182,6 +183,11 @@ window.V3 = (() => {
       for (let i=0; i<R.sys.n; i++){ const b = new THREE.Mesh(ig, im); b.position.set(p0[0] - 1.5 - i*0.9, 1.2, -p0[1] + 1.5); b.castShadow = true; scene.add(b); }
       const mdb = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.9, 0.5), new THREE.MeshStandardMaterial({color:EQ.mdb.c})); mdb.position.set(p0[0] - 1.5 - R.sys.n*0.9 - 0.8, 0.95, -p0[1] + 1.5); mdb.castShadow = true; scene.add(mdb);
     }
+    };
+    // ห้อง INV แยกตามอาคาร: สร้างห้องของทุกอาคาร · กล้อง "ห้อง INV" ไปที่อาคารที่เลือกในแท็บ 4
+    const rooms = R.groups ? R.groups.filter(g => g.sys).map(g => ({...R, room:g.room, place:g.place, areas:g.areas, sys:g.sys, sel:g === R.selG})) : [R]; let selC = null;
+    for (const Rx of rooms){ roomC = null; G = null; buildRoom(Rx); if (!R.groups || Rx.sel) selC = roomC; }
+    roomC = selC || roomC;
     view('iso');
   }
   function pip(p, poly){ let c = false; for (let i=0, j=poly.length-1; i<poly.length; j=i++){ const a = poly[i], b = poly[j];
@@ -202,13 +208,13 @@ window.V3 = (() => {
     if (!ok()){ msg.textContent = 'โหลดไลบรารี 3D ไม่ได้ (ต้องต่ออินเทอร์เน็ต)'; return; }
     if (!R || !R.areas || !R.areas.length){ msg.style.display = ''; if (rnd) rnd.domElement.style.display = 'none'; return; }
     msg.style.display = 'none'; if (!rnd) init(); rnd.domElement.style.display = '';
-    const k = JSON.stringify([S.areas, S.cfg, R.N, S.room, S.cat]); if (k !== key){ key = k; build(R, S); }
+    const k = JSON.stringify([S.areas, S.cfg, R.N, S.room, S.rooms, S.cat, R.selG?.a.id]); if (k !== key){ key = k; build(R, S); }
     resize();
   }
   async function snap(R, S){
     if (!ok() || !R || !R.areas.length) return null;
     if (!rnd) init();
-    const k = JSON.stringify([S.areas, S.cfg, R.N, S.room, S.cat]); if (k !== key){ key = k; build(R, S); }
+    const k = JSON.stringify([S.areas, S.cfg, R.N, S.room, S.rooms, S.cat, R.selG?.a.id]); if (k !== key){ key = k; build(R, S); }
     await Promise.race([satP, new Promise(r => setTimeout(r, 8000))]);
     const w = 1600, h = 900; rnd.setSize(w, h, false); cam.aspect = w/h; cam.updateProjectionMatrix(); rnd.render(scene, cam);
     const u = rnd.domElement.toDataURL('image/jpeg', 0.9); resize(); return u;

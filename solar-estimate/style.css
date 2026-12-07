@@ -225,3 +225,9 @@ tfoot tr.grand td{background:var(--g-main);color:var(--gold-l);font-size:16px}
 .pm b{font-size:9.5px;font-weight:600;order:-1;white-space:nowrap}.pm span{color:#555;white-space:nowrap}
 .pnote{font-size:11.5px;color:#555;margin:4px 0}
 .ptab{width:100%;border-collapse:collapse;font-size:12px;margin-top:4px}.ptab th,.ptab td{border:1px solid #e5e7eb;padding:3px 4px;text-align:right}.ptab th:first-child{text-align:left;background:#f8fafc}
+/* v1.7 ห้อง INV แยกตามอาคาร */
+.rbld{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0}.rbld>span{font-weight:600;font-size:13px;width:100%}
+.rbld .bchip small{display:block;font-weight:400}
+.bldt{margin-top:10px}.bldt h3{margin:0 0 6px;font-size:15px}.ptab td small{color:#666}.ptab .err{color:#b91c1c}
+#print .ptab td,#print .ptab th{text-align:left}
+.bldt .ptab td{text-align:left}
