@@ -85,11 +85,11 @@ window.MDB_SIZE = [[250,0.8,1.8,0.4],[630,1.0,2.0,0.5],[1600,1.2,2.1,0.6],[99999
 // ridge: center = สันกลางหลังคา (จั่ว), top = สันอยู่ขอบด้านเหนือ (เพิงหมาแหงน), none = ไม่มีสัน
 // ridgeSb = ระยะห่างจากสัน (ม.), wk/pipe/tray/guard = ทางเดินตามสัน / ท่อน้ำ / รางสายไฟตามสัน / ราวกันตกรอบขอบ ('1' = มี)
 window.MOUNTS = {
-  metal:  {name:'หลังคาเมทัลชีท (ยึดแนบหลังคา)', tilt:5,  orient:'P', rows:1, setback:1.2, height:6, walk:0, sun:0,  lift:0.12,
+  metal:  {name:'หลังคาเมทัลชีท (ยึดแนบหลังคา)', tilt:5,  orient:'L', rows:1, setback:1.2, height:6, walk:0, sun:0,  lift:0.12,
            group:'string', sgap:0.5, ridge:'center', ridgeSb:1.2, wk:'1', life:'1', pipe:'1', tray:'1', guard:'1'},
   flat:   {name:'ดาดฟ้าคอนกรีต (ขาตั้งเอียง)',     tilt:10, orient:'L', rows:1, setback:1.0, height:9, walk:0, sun:30, lift:0.25,
            group:'grid', sgap:0.5, ridge:'none', ridgeSb:1.2, wk:'0', life:'0', pipe:'1', tray:'1', guard:'1'},
-  ground: {name:'พื้นดิน / Solar farm',            tilt:15, orient:'P', rows:2, setback:3.0, height:0, walk:0, sun:30, lift:0.6,
+  ground: {name:'พื้นดิน / Solar farm',            tilt:15, orient:'L', rows:2, setback:3.0, height:0, walk:0, sun:30, lift:0.6,
            group:'grid', sgap:0.5, ridge:'none', ridgeSb:0, wk:'0', life:'0', pipe:'0', tray:'0', guard:'0'}
 };
 // ข้อกำหนดงานเสริมบนหลังคา
@@ -122,7 +122,7 @@ window.EQUIP = (() => {
     logger:{name:'ตู้ SmartLogger', c:'#00a884', c2:'#7ff0d3'},
     svc:   {name:'ตู้ไฟเซอร์วิส', c:'#c2410c', c2:'#fdba74'},
     fence: {name:'รั้วเชนลิงก์ + ประตู', c:'#6b7785', c2:'#c9d2dc'},
-    roof:  {name:'หลังคาเมทัลชีท (เพิงหมาแหงน)', c:'#8a94a3', c2:'#e3e8ee'},
+    roof:  {name:'หลังคาห้อง INV (เมทัลชีท)', c:'#8a94a3', c2:'#e3e8ee'},
     clr:   {name:'ระยะว่างตามคู่มือ (ห้ามวางของ)', c:'#16a34a', c2:'#bbf7d0'},
     sbox:  {name:'ตู้โซลาร์ (เบรกเกอร์ AC + กันฟ้าผ่า)', c:'#0e7490', c2:'#67e8f9'},
     ext:   {name:'กล่องเบรกเกอร์เพิ่มที่ตู้เมนบ้าน', c:'#a16207', c2:'#fde047'},
@@ -209,7 +209,8 @@ window.PRICES = {
   rsvc:6500,     // ตู้ไฟเซอร์วิส (เบรกเกอร์ย่อย + เต้ารับ + ไฟส่องสว่าง)
   rfence:850,    // รั้วเชนลิงก์ สูง 2 ม. ต่อเมตร รวมเสา
   rdoor:6500,    // ประตูรั้วเชนลิงก์ + กุญแจ
-  rroof:1400,    // หลังคาเมทัลชีทเพิงหมาแหงน รวมโครงเหล็ก ต่อ ตร.ม.
+  rroof:1400,    rroofArch:1750,   // หลังคาโค้ง (Arch) รวมโครงเหล็กดัดโค้ง ต่อ ตร.ม. (แพงกว่าเพิงหมาแหงน ~25%)
+     // หลังคาเมทัลชีทเพิงหมาแหงน รวมโครงเหล็ก ต่อ ตร.ม.
   rslab:1100,    // พื้นคอนกรีตเสริมเหล็กหนา 10 ซม. ต่อ ตร.ม.
   // บ้านพักอาศัย (ประมาณการ — เบรกเกอร์/กันฟ้าผ่าอยู่ในหมวด AC)
   rbox30:1800, rbox40:3200,   // ตู้โซลาร์กันน้ำ IP65 + รางปีกนก ขนาด 30×40 / 40×60 ซม.

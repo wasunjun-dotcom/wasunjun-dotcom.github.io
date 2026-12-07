@@ -20,6 +20,25 @@ window.V3 = (() => {
     const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({color, roughness:0.85, transparent:op < 1, opacity:op}));
     m.position.y = base; m.castShadow = m.receiveShadow = true; scene.add(m); return m;
   }
+  // อาคารหลังคาจั่ว/เพิง: ผนังสูงถึงชายคา, หลังคา 2 ระนาบแยกที่สัน (y = yr ในกรอบหมุน) ลาดตามมุมที่กำหนด
+  const rot = (p, a) => [p[0]*Math.cos(a) - p[1]*Math.sin(a), p[0]*Math.sin(a) + p[1]*Math.cos(a)];
+  const roofAt = (L, p) => L?.gab ? L.gab.top - L.gab.k*Math.abs(rot(p, -L.gab.ang)[1] - L.gab.yr) : +L?.a.height || 0;
+  function gable(L){ const g = L.gab, poly = L.poly, R_ = p => rot(p, -g.ang), z = p => g.top - g.k*Math.abs(R_(p)[1] - g.yr);
+    const V = [], tri = (a, b, c) => V.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]), w = (p, h) => [p[0], h, -p[1]];
+    // ผนัง: แบ่งขอบตรงจุดข้ามสันเพื่อให้ขอบบนหักตามจั่ว
+    poly.forEach((p, i) => { const q = poly[(i+1) % poly.length], yp = R_(p)[1] - g.yr, yq = R_(q)[1] - g.yr;
+      const parts = yp*yq < 0 ? (s => { const x = [p[0] + (q[0]-p[0])*s, p[1] + (q[1]-p[1])*s]; return [[p, x], [x, q]]; })(yp/(yp - yq)) : [[p, q]];
+      for (const [u, v] of parts){ tri(w(u, 0), w(v, 0), w(v, z(v))); tri(w(u, 0), w(v, z(v)), w(u, z(u))); } });
+    // หลังคา: ตัดรูปเป็น 2 ฝั่งของสัน แล้วสามเหลี่ยมแต่ละฝั่ง (ผิวเรียบเป็นระนาบ)
+    const clip = sgn => { const out = [];
+      poly.forEach((p, i) => { const q = poly[(i+1) % poly.length], dp = sgn*(R_(p)[1] - g.yr), dq = sgn*(R_(q)[1] - g.yr);
+        if (dp >= 0) out.push(p); if (dp*dq < 0){ const s = dp/(dp - dq); out.push([p[0] + (q[0]-p[0])*s, p[1] + (q[1]-p[1])*s]); } }); return out; };
+    for (const sgn of [-1, 1]){ const pc = clip(sgn); if (pc.length < 3) continue;
+      const fs = THREE.ShapeUtils.triangulateShape(pc.map(p => new THREE.Vector2(p[0], p[1])), []);
+      for (const [a, b, c] of fs) tri(w(pc[a], z(pc[a])), w(pc[b], z(pc[b])), w(pc[c], z(pc[c]))); }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(V, 3)); geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({color:0xd9dde2, roughness:0.85, side:THREE.DoubleSide}));
+    m.castShadow = m.receiveShadow = true; scene.add(m); return m; }
   // กลุ่มของห้อง/ผนังอินเวอร์เตอร์: พิกัดภายใน x = แนวยาว, y = ลึก (ด้านหลัง y = D ชิดผนังอาคาร)
   // มีจุดที่จิ้มบนแผนที่ (R.place) → ย้าย+หมุนไปตรงนั้น · ไม่มี → วางนอกมุมตะวันตกเฉียงใต้ของพื้นที่แรกแบบเดิม
   function roomGroup(R, p0, AW, AD){ G = new THREE.Group(); const p = R.place;
@@ -51,15 +70,15 @@ window.V3 = (() => {
     satP = window.satCanvas({w:ll0[1], s:ll0[0], e:ll1[1], n:ll1[0]}, 2048).then(sat => { if (!sat.ok || myBuild !== buildNo) return;
       const t = new THREE.CanvasTexture(sat.cv); t.anisotropy = 8; t.encoding = THREE.sRGBEncoding; satTex = t; applySat(); });
     // buildings
-    const height = {};
+    const height = {}, ZA = roofAt;
     for (const L of R.areas){ const a = L.a, h = +a.height || 0; height[a.id] = h;
-      if (h > 0){ const m = bMesh[a.id] = extrude(L.poly, h, 0, a.mount === 'metal' ? 0xd9dde2 : 0xcfc9bf);
+      if (h > 0){ const m = bMesh[a.id] = L.gab ? gable(L) : extrude(L.poly, h, 0, a.mount === 'metal' ? 0xd9dde2 : 0xcfc9bf);
         const ed = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({color:0x1f2a44})); ed.position.copy(m.position); ed.visible = false; m.userData.ed = ed; scene.add(ed); }
       else extrude(L.poly, 0.05, 0, 0x8c9a7a); }
     // obstacles: sit on the roof that contains them
     for (const a of S.areas.filter(x => x.kind === 'ex')){ const pts = a.pts.map(P.xy);
       const c = pts.reduce((s, p) => [s[0] + p[0]/pts.length, s[1] + p[1]/pts.length], [0, 0]);
-      const host_ = R.areas.find(L => pip(c, L.poly)), base = host_ ? +host_.a.height || 0 : 0, h = Math.max(+a.h || 0, 0.05);
+      const host_ = R.areas.find(L => pip(c, L.poly)), base = host_ ? ZA(host_, c) : 0, h = Math.max(+a.h || 0, 0.05);
       if (a.ot === 'sky') extrude(pts, 0.06, base, 0x8fd0ff, 0.75);                       // สกายไลท์: เรียบไปกับหลังคา
       else if (a.ot === 'jack'){ extrude(pts, h, base, 0xb9c2cb); extrude(pts, 0.12, base + h, 0x8a96a3); }   // แจ็คหลังคา: ยกเป็นสเต็ป + หลังคาบน
       else if (a.ot === 'box') extrude(pts, h, base, 0x9a9da2);   // กล่อง: ปล่องลิฟต์/ห้องเครื่อง/ถังน้ำ
@@ -76,7 +95,7 @@ window.V3 = (() => {
       const geo = new THREE.BoxGeometry(1, 0.04, 1), mat = new THREE.MeshStandardMaterial({color:EQ.pv.c, metalness:0.35, roughness:0.35});
       const inst = new THREE.InstancedMesh(geo, mat, on.length); inst.castShadow = true; inst.receiveShadow = true;
       const o = new THREE.Object3D(), Lmap = Object.fromEntries(R.areas.map(L => [L.a.id, L]));
-      on.forEach((m, i) => { const L = Lmap[m.ai]; o.position.set(m.c[0], m.z, -m.c[1]); o.rotation.set(L.t, L.ang, 0, 'YXZ');
+      on.forEach((m, i) => { const L = Lmap[m.ai]; o.position.set(m.c[0], m.z, -m.c[1]); o.rotation.set(m.tl ?? L.t, L.ang, 0, 'YXZ');
         o.scale.set(L.mw - 0.01, 1, L.ml - 0.01); o.updateMatrix(); inst.setMatrixAt(i, o.matrix); });
       scene.add(inst); modMesh = inst;
       // supports for ground / flat mounts
@@ -91,20 +110,27 @@ window.V3 = (() => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(len, h, w), matOf(color)); m.position.set((a[0]+b[0])/2, y, -(a[1]+b[1])/2);
       m.rotation.y = Math.atan2(dy, dx); m.castShadow = true; scene.add(m); };
     const RS = window.ROOF_SPEC || {guardPost:3, guardH:1.1};
-    for (const L of R.areas){ const f = L.feat || {}, base = +L.a.height || 0;
-      if (f.walk) seg(f.walk[0], f.walk[1], base + 0.1, 0.4, 0.04, EQ.walk.c);
-      if (f.tray) seg(f.tray[0], f.tray[1], base + 0.2, 0.1, 0.1, EQ.tray.c);
-      if (f.pipe) seg(f.pipe[0], f.pipe[1], base + 0.08, 0.04, 0.04, EQ.pipe.c);
-      if (f.life){ const [p, q] = f.life, H = RS.lifeH || 0.45, len = Math.hypot(q[0]-p[0], q[1]-p[1]), k = Math.max(1, Math.ceil(len/(RS.lifePost || 10)));
+    // เส้นตรงที่ปลายสูงไม่เท่ากัน (ราวกันตกตามแนวลาดหลังคา)
+    const seg3 = (a, b, za, zb, w, color) => { const A = new THREE.Vector3(a[0], za, -a[1]), B = new THREE.Vector3(b[0], zb, -b[1]), len = A.distanceTo(B); if (len < 0.05) return;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, w, len), matOf(color)); m.position.copy(A).add(B).multiplyScalar(0.5); m.lookAt(B); m.castShadow = true; scene.add(m); };
+    for (const L of R.areas){ const f = L.feat || {}, za = p => ZA(L, p), mid = l => [(l[0][0]+l[1][0])/2, (l[0][1]+l[1][1])/2];
+      if (f.walk) seg(f.walk[0], f.walk[1], za(mid(f.walk)) + 0.1, 0.4, 0.04, EQ.walk.c);
+      if (f.tray) seg(f.tray[0], f.tray[1], za(mid(f.tray)) + 0.2, 0.1, 0.1, EQ.tray.c);
+      if (f.pipe) seg(f.pipe[0], f.pipe[1], za(mid(f.pipe)) + 0.08, 0.04, 0.04, EQ.pipe.c);
+      if (f.life){ const [p, q] = f.life, base = za(mid(f.life)), H = RS.lifeH || 0.45, len = Math.hypot(q[0]-p[0], q[1]-p[1]), k = Math.max(1, Math.ceil(len/(RS.lifePost || 10)));
         seg(p, q, base + 0.12 + H, 0.025, 0.025, EQ.life.c);
         for (let j = 0; j <= k; j++){ const x = p[0] + (q[0]-p[0])*j/k, y = p[1] + (q[1]-p[1])*j/k;
           const m = new THREE.Mesh(new THREE.BoxGeometry(0.06, H, 0.06), matOf(EQ.life.c, 0.5)); m.position.set(x, base + 0.12 + H/2, -y); scene.add(m); } }
       if (f.guard){ const P_ = f.guard, posts = [];
+        // แบ่งขอบตรงจุดที่ข้ามสัน แล้วเดินราวตามแนวลาดหลังคา
+        const cut = (p, q) => { if (!L.gab) return [[p, q]]; const g = L.gab, yp = rot(p, -g.ang)[1] - g.yr, yq = rot(q, -g.ang)[1] - g.yr;
+          if (yp*yq >= 0) return [[p, q]]; const s = yp/(yp - yq), x = [p[0] + (q[0]-p[0])*s, p[1] + (q[1]-p[1])*s]; return [[p, x], [x, q]]; };
         P_.forEach((p, i) => { const q = P_[(i+1) % P_.length], len = Math.hypot(q[0]-p[0], q[1]-p[1]), k = Math.max(1, Math.ceil(len/RS.guardPost));
-          seg(p, q, base + RS.guardH, 0.05, 0.05, EQ.guard.c); seg(p, q, base + RS.guardH/2, 0.04, 0.04, EQ.guard.c);
+          for (const [u, v] of cut(p, q)){ const zu = za(u), zv = za(v);
+            seg3(u, v, zu + RS.guardH, zv + RS.guardH, 0.05, EQ.guard.c); seg3(u, v, zu + RS.guardH/2, zv + RS.guardH/2, 0.04, EQ.guard.c); }
           for (let j = 0; j < k; j++) posts.push([p[0] + (q[0]-p[0])*j/k, p[1] + (q[1]-p[1])*j/k]); });
         const pm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.06, RS.guardH, 0.06), matOf(EQ.guard.c), posts.length), o2 = new THREE.Object3D();
-        posts.forEach((p, i) => { o2.position.set(p[0], base + RS.guardH/2, -p[1]); o2.updateMatrix(); pm.setMatrixAt(i, o2.matrix); }); scene.add(pm); }
+        posts.forEach((p, i) => { o2.position.set(p[0], za(p) + RS.guardH/2, -p[1]); o2.updateMatrix(); pm.setMatrixAt(i, o2.matrix); }); scene.add(pm); }
     }
     // ห้องอินเวอร์เตอร์ (ผังจาก room.js) วางนอกมุมตะวันตกเฉียงใต้ของพื้นที่แรก
     roomC = null; G = null;
@@ -150,10 +176,13 @@ window.V3 = (() => {
       side(0, 0, dx, 0); side(dx + dw, 0, L.W, 0); side(0, 0, 0, L.D); side(L.W, 0, L.W, L.D); side(0, L.D, L.W, L.D);
       bx(dx + 0.02, -0.02, base, dw - 0.04, 0.03, fH - 0.05, EQ.fence.c2, {op:0.45});
       // หลังคาเพิงหมาแหงน (สูงด้าน x = 0 ลาดลงไปด้าน x = W)
-      if (L.type === 'out'){ const o = q.roofOver, span = L.W + 2*o, drop = q.roofHi - q.roofLo, ang = Math.atan2(drop, span);
-        const rf = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(span, drop), 0.04, L.D + 2*o), new THREE.MeshStandardMaterial({color:EQ.roof.c2, metalness:0.4, roughness:0.5, side:THREE.DoubleSide}));
-        rf.position.set(ox + L.W/2, (q.roofHi + q.roofLo)/2, -(oy + L.D/2)); rf.rotation.z = -ang; rf.castShadow = true; G.add(rf);
-        const zAt = x => q.roofHi - drop*(x + o)/span, nx = Math.max(1, Math.ceil(L.W/q.roofPost));
+      // หลังคาทรงโค้ง (arch): ต่อแผ่นสั้น ๆ ตามโค้งพาราโบลา ชายคา 2 ข้างเท่ากัน
+      if (L.type === 'out'){ const o = q.roofOver, span = L.W + 2*o, zAt = window.ROOM.roofZ(L, o), mat = new THREE.MeshStandardMaterial({color:EQ.roof.c2, metalness:0.4, roughness:0.5, side:THREE.DoubleSide});
+        const seg = L.roofT === 'arch' ? 16 : 1;
+        for (let i = 0; i < seg; i++){ const xa = -o + span*i/seg, xb = -o + span*(i + 1)/seg, za = zAt(xa), zb = zAt(xb);
+          const rf = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(xb - xa, zb - za) + 0.01, 0.04, L.D + 2*o), mat);
+          rf.position.set(ox + (xa + xb)/2, (za + zb)/2, -(oy + L.D/2)); rf.rotation.z = Math.atan2(zb - za, xb - xa); rf.castShadow = true; G.add(rf); }
+        const nx = Math.max(1, Math.ceil(L.W/q.roofPost));
         for (let i = 0; i <= nx; i++){ const x = L.W*i/nx; for (const y of [0, L.D]) bx(x - 0.05, y - 0.05, 0, 0.1, 0.1, zAt(x) - 0.02, EQ.roof.c, {metal:0.5}); } }
       // โครงเหล็กรางน้ำ: เสา + ราง 2 ชั้นต่อด้าน
       const fl = L.fEnd - L.x0, k = Math.max(1, Math.ceil(fl/q.postEvery));

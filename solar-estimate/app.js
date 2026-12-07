@@ -150,8 +150,11 @@ function layoutOne(a, mod, exs, P, win){
   }
   // แผงทีละแผง (โต๊ะ n แถว)
   const mods = [], z0 = (+a.height||0) + M.lift;
-  const push = (x, y, i, extra) => { const yb = y + i*(dy1+gap), loc = [[x,yb],[x+mw,yb],[x+mw,yb+dy1],[x,yb+dy1]].map(p => rot(p, ang));
-    mods.push({ll:loc.map(P.ll), c:rot([x+mw/2, yb+dy1/2], ang), z:z0 + (i+0.5)*(ml*Math.sin(t)), i, ai:a.id, side:yr != null && yb >= yr ? 1 : 0, ...extra}); };
+  // หลังคาเมทัลชีทที่มีสัน = หลังคาจั่ว/เพิงจริง: ความสูงอาคาร = ชายคา, หลังคาลาดขึ้นหาสันตามมุมที่กำหนด (ทั้ง 2 ฝั่ง) → แผงแนบระนาบหลังคา
+  const gab = a.mount === 'metal' && yr != null && t > 0.001 ? {ang, yr, k:Math.tan(t), top:(+a.height||0) + Math.tan(t)*Math.max(yr - y0, y1 - yr, 0)} : null;
+  const push = (x, y, i, extra) => { const yb = y + i*(dy1+gap), loc = [[x,yb],[x+mw,yb],[x+mw,yb+dy1],[x,yb+dy1]].map(p => rot(p, ang)), sd = yr != null && yb >= yr ? 1 : 0;
+    mods.push({ll:loc.map(P.ll), c:rot([x+mw/2, yb+dy1/2], ang), z:gab ? gab.top - gab.k*Math.abs(yb + dy1/2 - yr) + M.lift : z0 + (i+0.5)*(ml*Math.sin(t)),
+      tl:gab && sd ? -t : t, i, ai:a.id, side:sd, ...extra}); };
   let shortN = 0, mergeN = 0;
   if (blockMode){
     const put = (list, blk) => { const tot = list.reduce((s, b) => s + 2*b.k, 0);
@@ -191,13 +194,17 @@ function layoutOne(a, mod, exs, P, win){
   }
   if (ao(a, 'guard') === '1' && a.mount !== 'ground') feat.guard = poly;
   const segLen = l => l ? Math.hypot(l[1][0]-l[0][0], l[1][1]-l[0][1]) : 0;
+  // ความยาวราวจริงตามแนวลาด (ขอบจั่ววิ่งขึ้นสัน ยาวกว่าระยะบนแปลน)
+  const zr = p => gab ? gab.top - gab.k*Math.abs(rot(p, -ang)[1] - yr) : 0;
+  const len3 = (p, q) => { const yp = rot(p, -ang)[1] - (yr ?? 0), yq = rot(q, -ang)[1] - (yr ?? 0);
+    const parts = gab && yp*yq < 0 ? (s => { const x = [p[0] + (q[0]-p[0])*s, p[1] + (q[1]-p[1])*s]; return [[p, x], [x, q]]; })(yp/(yp - yq)) : [[p, q]];
+    return parts.reduce((s, [u, v]) => s + Math.hypot(v[0]-u[0], v[1]-u[1], zr(v) - zr(u)), 0); };
   feat.len = {walk:segLen(feat.walk), pipe:segLen(feat.pipe), tray:segLen(feat.tray), life:segLen(feat.life),
-    lposts:feat.life ? Math.ceil(segLen(feat.life)/window.ROOF_SPEC.lifePost) + 1 : 0, guard:feat.guard ? perim(poly) : 0,
-    posts:feat.guard ? edgesOf(poly).reduce((s, [p, q]) => s + Math.ceil(Math.hypot(q[0]-p[0], q[1]-p[1])/window.ROOF_SPEC.guardPost), 0) : 0};
+    lposts:feat.life ? Math.ceil(segLen(feat.life)/window.ROOF_SPEC.lifePost) + 1 : 0, guard:feat.guard ? edgesOf(poly).reduce((s, [p, q]) => s + len3(p, q), 0) : 0,
+    posts:feat.guard ? edgesOf(poly).reduce((s, [p, q]) => s + Math.ceil(len3(p, q)/window.ROOF_SPEC.guardPost), 0) : 0};
   return {a, ang, face:yr == null ? face : faceS, faceN:(ridge === 'center' || ridge === 'line') ? faceN : null, mw, ml, n, t, stepX, pitch, mods, cells:best.length, walks, spanX:x1-x0,
-    m2:shoelace(poly), per:perim(poly), lon, ff, poly, blockMode:!!blockMode, shortN, mergeN, feat, ridge, yr};
+    m2:shoelace(poly), per:perim(poly), lon, ff, poly, blockMode:!!blockMode, shortN, mergeN, feat, ridge, yr, gab};
 }
-
 /* ---------- inverter & string sizing ---------- */
 function sizeSystem(N, mod){
   const c = S.cfg, k = 1 + mod.tc/100*(c.tmin-25);
@@ -372,6 +379,7 @@ function sizeOut(o, lim){
   }
   o.mods = mods; o.N = used; o.kwp = used*mod.wp/1000;
   o.kwh = o.areas.reduce((s, L) => s + L.mods.filter(m => m.on).length*mod.wp/1000*c.yield*L.ff, 0);
+  for (const L of o.areas) if (L.a.mount !== 'ground' && ao(L.a, 'guard') === '0' && L.mods.some(m => m.on)) o.warn.push(`${o.areas.length > 1 ? L.a.name + ': ' : ''}ไม่มีราวกันตกรอบขอบ — งานบนหลังคาต้องใช้ไลฟ์ไลน์ + เข็มขัดนิรภัยตลอดเวลา`);
   if (o.areas.length && !mods.length) o.warn.push('วางแผงไม่ได้เลย — พื้นที่เล็กเกินไปหรือระยะร่นมากเกินไป');
   if (mods.length && !o.sys) o.warn.push('หาอินเวอร์เตอร์ที่เหมาะสมไม่ได้ — จำนวนแผงน้อยกว่าสตริงขั้นต่ำ หรือลองเปลี่ยนยี่ห้อ/ระบบเฟส');
   if (o.sys){ const s = o.sys;
@@ -380,11 +388,21 @@ function sizeOut(o, lim){
     if (!s.iscOk) o.warn.push(`กระแสต่อ MPPT ${fmt(s.perMppt*mod.isc,1)} A เกินพิกัด ${s.iv.isc} A — ตรวจสอบรุ่นอินเวอร์เตอร์`);
     if (s.ratio > 1.35) o.warn.push(`DC/AC = ${fmt(s.ratio,2)} สูง อาจเกิด clipping`); }
 }
+// จุดตั้งต้นของ INV: กึ่งกลางขอบด้านใต้สุด (ยาว ≥ 2 ม.) ของอาคารแรก ห่างผนัง 1 ม. ออกนอก (หรือเข้าใน ถ้าเป็นห้องในอาคาร)
+function autoPin(o, inside){ const A = o.areas?.[0]; if (!A?.poly || !o.P) return null; const pl = A.poly;
+  const cx = pl.reduce((s, p) => s + p[0], 0)/pl.length, cy = pl.reduce((s, p) => s + p[1], 0)/pl.length; let best = null;
+  pl.forEach((a, i) => { const b = pl[(i+1) % pl.length], len = Math.hypot(b[0]-a[0], b[1]-a[1]); if (len < 2) return;
+    const m = [(a[0]+b[0])/2, (a[1]+b[1])/2]; if (!best || m[1] < best.m[1] - 0.5) best = {m, a, b, len}; });
+  if (!best) return null; const {m, a, b, len} = best; let n = [-(b[1]-a[1])/len, (b[0]-a[0])/len];
+  if (pip([m[0] + n[0]*0.3, m[1] + n[1]*0.3], pl)) n = [-n[0], -n[1]];   // ให้ n ชี้ออกนอกอาคาร
+  const k = inside ? -1 : 1; return o.P.ll([m[0] + n[0]*k, m[1] + n[1]*k]); }
 function roomOut(o, rc){
   const rmC = {...(rc || {}), cat:S.cat === 'res' ? 'res' : 'ci'};
   o.room = o.sys && window.ROOM ? ROOM.layout(o.sys, rmC) : null;
   o.roomA = o.room ? ROOM.assess(o.room, o.sys, rmC) : null;
   o.place = placeRoom(o, rc);
+  // ยังไม่ได้จิ้มจุด INV: วางชิดผนังด้านใต้ของอาคารให้ก่อน (นอกอาคาร = ผนังด้านนอก · ในอาคาร = ผนังด้านใน) ไม่ลอยกลางพื้นดิน
+  if (!o.place && o.room && !rc?.pin){ const ap = autoPin(o, rc?.type === 'in'); if (ap){ delete o.pinFar; o.place = placeRoom(o, {...rc, pin:ap}); if (o.place) o.place.auto = true; } }
   if (o.room && !o.room.fit) o.warn.push('ห้องอินเวอร์เตอร์: ' + o.room.msgs[0]);
   else if (o.roomA && !o.roomA.hOK) o.warn.push('ห้องอินเวอร์เตอร์: ' + o.roomA.lim.at(-1));
 }
@@ -605,7 +623,8 @@ function makeBoq(o, part){
     add(SR, 'rfence', `รั้วเชนลิงก์ สูง ${RQ.fenceH} ม.`, `รอบห้อง ${fmt(RM.W,1)}×${fmt(RM.D,1)} ม.`, q.fence, 'ม.');
     add(SR, 'rdoor', 'ประตูรั้วเชนลิงก์ + กุญแจ', `กว้าง ${RQ.door} ม.`, 1, 'ชุด');
     if (RM.type === 'out'){
-      add(SR, 'rroof', 'หลังคาเมทัลชีททรงเพิงหมาแหงน', `รวมโครงเหล็กและเสา · ยื่นชายคา ${RQ.roofOver} ม. รอบด้าน`, q.roof, 'ตร.ม.', 'ประมาณการ');
+      if (RM.roofT === 'arch') add(SR, 'rroof', 'หลังคาเมทัลชีททรงโค้ง (Arch)', `รวมโครงเหล็กดัดโค้งและเสา · ยกกลาง ${fmt(RM.roofHi - RM.roofLo, 2)} ม. · ยื่นชายคา ${RQ.roofOver} ม. รอบด้าน (พื้นที่ตามโค้ง)`, q.roof, 'ตร.ม.', 'ประมาณการ', PR.rroofArch, 'rroofArch');
+      else add(SR, 'rroof', 'หลังคาเมทัลชีททรงเพิงหมาแหงน', `รวมโครงเหล็กและเสา · ยื่นชายคา ${RQ.roofOver} ม. รอบด้าน`, q.roof, 'ตร.ม.', 'ประมาณการ');
       add(SR, 'rslab', 'พื้นคอนกรีตเสริมเหล็ก หนา 10 ซม.', '', q.slab, 'ตร.ม.', 'ประมาณการ'); }
     sec.push(SR); }
   const kw = o.kwp, lump = (min, perKw) => Math.max(min, perKw*kw);
@@ -693,6 +712,26 @@ function startBuilding(){ pendRidge = null; ridgeFor = null; if (drawing) endDra
   document.querySelectorAll('[data-bk]').forEach(b => b.onclick = () => { $('#dlg').close(); const k = b.dataset.bk;
     if (k === 'ridge'){ startDraw('ridge'); toast('ขั้น 1/2: แตะปลายสันหลังคา 2 จุด (หัว-ท้าย)'); }
     else { startDraw('pv'); toast(k === 'later' ? 'แตะมุมหลังคาทีละมุม — ขีดสันทีหลังได้ในแท็บ 2' : 'แตะมุมพื้นที่ทีละมุม'); } }); }
+/* จัดสันหลังคาที่ขีดด้วยมือให้ตรง: หมุนให้ขนาน (หรือตั้งฉาก 90°) กับขอบหลังคาที่ใกล้เคียงที่สุด ถ้าเอียงไม่เกิน 20°
+   ถ้าสันอยู่ใกล้กึ่งกลางหลังคา (ไม่เกิน 15% ของความลึก) ให้วางกึ่งกลางพอดี (หลังคาจั่ว) แล้วยืดให้ยาวถึงขอบหลังคา */
+function snapRidge(ln, pts){
+  const P = projOf([...pts, ...ln]), poly = pts.map(P.xy), A = P.xy(ln[0]), B = P.xy(ln[1]);
+  const th0 = Math.atan2(B[1]-A[1], B[0]-A[0]), wrap = d => { d = ((d % Math.PI) + Math.PI) % Math.PI; return d > Math.PI/2 ? d - Math.PI : d; };
+  let best = null;
+  poly.forEach((p, i) => { const q = poly[(i+1) % poly.length], len = Math.hypot(q[0]-p[0], q[1]-p[1]); if (len < 1) return;
+    for (const off of [0, Math.PI/2]){ const d = wrap(Math.atan2(q[1]-p[1], q[0]-p[0]) + off - th0);
+      if (!best || Math.abs(d) < Math.abs(best.d) - 1e-6 || (Math.abs(Math.abs(d) - Math.abs(best.d)) < 0.02 && len > best.len)) best = {d, len, perp:!!off}; } });
+  if (!best || Math.abs(best.d) > 20*Math.PI/180) return {ln, msg:''};
+  const th = th0 + best.d, u = [Math.cos(th), Math.sin(th)], w = [-u[1], u[0]], dot = (p, v) => p[0]*v[0] + p[1]*v[1];
+  const M = [(A[0]+B[0])/2, (A[1]+B[1])/2], ws = poly.map(p => dot(p, w)), w0 = Math.min(...ws), w1 = Math.max(...ws);
+  let wm = dot(M, w), centred = false; if (Math.abs(wm - (w0 + w1)/2) <= 0.15*(w1 - w0)){ wm = (w0 + w1)/2; centred = true; }
+  // ความยาวสัน = ช่วงที่เส้นตัดรูปหลังคา (ยืดถึงขอบ)
+  const us = []; poly.forEach((p, i) => { const q = poly[(i+1) % poly.length], a = dot(p, w) - wm, b = dot(q, w) - wm;
+    if ((a <= 0 && b > 0) || (a > 0 && b <= 0)){ const t = a/(a - b); us.push(dot([p[0] + (q[0]-p[0])*t, p[1] + (q[1]-p[1])*t], u)); } });
+  const ua = us.length >= 2 ? Math.min(...us) : Math.min(dot(A, u), dot(B, u)), ub = us.length >= 2 ? Math.max(...us) : Math.max(dot(A, u), dot(B, u));
+  const pt = s => P.ll([u[0]*s + w[0]*wm, u[1]*s + w[1]*wm]);
+  const deg = Math.abs(best.d*180/Math.PI);
+  return {ln:[pt(ua), pt(ub)], msg:`จัดสัน${best.perp ? 'ตั้งฉาก' : 'ขนาน'}ขอบหลังคา${deg >= 0.5 ? ` (หมุน ${fmt(deg, 1)}°)` : ''}${centred ? ' · กึ่งกลางหลังคา' : ''}`}; }
 function edgeTxt(p, c){ const P = projOf([p, c]), a = P.xy(p), b = P.xy(c); return fmt(Math.hypot(b[0]-a[0], b[1]-a[1]), 2); }
 function renderPrev(){
   gPrev.clearLayers(); if (!drawing || !drawOpt.aim) return;
@@ -729,14 +768,14 @@ function finishDraw(){
     if (drawing.pts.length < 2){ toast('แตะ 2 จุดตามแนวสันหลังคา หรือกด "ข้าม"'); return; }
     const ln = drawing.pts.slice(0, 2); endDraw();
     if (ridgeFor){ const a = S.areas.find(x => x.id === ridgeFor); ridgeFor = null;
-      if (a){ a.ridgeLn = ln; a.ridge = 'line'; selId = a.id; compute(); renderForms(); toast(`ปรับสันหลังคา ${a.name} แล้ว — จัดแผงขนานสันใหม่`); } return; }
+      if (a){ const sn = snapRidge(ln, a.pts); a.ridgeLn = sn.ln; a.ridge = 'line'; selId = a.id; compute(); renderForms(); toast(`ปรับสันหลังคา ${a.name} แล้ว${sn.msg ? ' · ' + sn.msg : ''} — จัดแผงขนานสันใหม่`); } return; }
     pendRidge = ln; startDraw('pv'); toast('✓ สันหลังคาเสร็จ — ขั้น 2/2: แตะมุมหลังคาทีละมุม (จุดใหม่ไม่ต่อกับเส้นสัน)'); return; }
   if (!drawing || drawing.pts.length < 3){ toast('ต้องมีอย่างน้อย 3 จุด'); return; }
   const a = newArea(drawing.kind, drawing.pts, drawing.ot);
-  if (a.kind === 'pv' && pendRidge){ a.ridgeLn = pendRidge; a.ridge = 'line'; } pendRidge = null;
+  let sn = null; if (a.kind === 'pv' && pendRidge){ sn = snapRidge(pendRidge, a.pts); a.ridgeLn = sn.ln; a.ridge = 'line'; } pendRidge = null;
   S.areas.push(a); selId = a.id; endDraw(); compute(); renderForms();
   if (a.kind === 'pv' && !S.cat) setTimeout(askCat, 400);
-  toast(a.kind === 'pv' ? 'เพิ่มพื้นที่แล้ว — ลากจุดขาวเพื่อปรับ, ตั้งค่าในแท็บ 2' : 'เพิ่มสิ่งกีดขวางแล้ว');
+  toast(a.kind === 'pv' ? 'เพิ่มพื้นที่แล้ว' + (sn?.msg ? ' · ' + sn.msg : '') + ' — ลากจุดขาวเพื่อปรับ, ตั้งค่าในแท็บ 2' : 'เพิ่มสิ่งกีดขวางแล้ว');
 }
 function newArea(kind, pts, ot){
   const n = S.areas.filter(a => a.kind === kind).length + 1;
@@ -774,7 +813,10 @@ function drawPin(){ gPin.clearLayers(); pinMk = {};
     : [{id:null, lab:'INV', name:'', rc:RC(), p:R?.place, far:R?.pinFar}];
   const nPin = list.filter(x => x.rc.pin).length;
   $('#pinBtn').textContent = R?.groups ? `📍 จุด INV ${nPin}/${list.length} อาคาร` : nPin ? '📍 ย้ายจุด INV' : '📍 จุดติดตั้ง INV';
-  for (const x of list){ const {id, rc, p} = x, pin = rc.pin; if (!pin) continue;
+  for (const x of list){ const {id, rc, p} = x, pin = rc.pin;
+    if (!pin){ if (p?.auto) L.polygon(p.corners, {color:EQ.inv.c, weight:2, dashArray:'4 4', fillOpacity:0.1}).addTo(gPin)
+        .bindPopup(`<b>${x.lab} ตำแหน่งตั้งต้น${x.name ? ' — ' + esc(x.name) : ''}</b><br>ชิดผนังด้านใต้ของอาคาร · กด "📍 จุด INV" แล้วแตะจุดจริงเพื่อย้าย`);
+      continue; }
     const pop = () => { const d = document.createElement('div'), rot = +rc.rot || 0;
       d.innerHTML = `<b>จุดติดตั้งอินเวอร์เตอร์${x.name ? ' — ' + esc(x.name) : ''}</b><br>${p ? (p.indoor ? 'ในอาคาร' : 'นอกอาคาร') + ` · ${fmt(p.AW,1)}×${fmt(p.AD,1)} ม.${rot ? ` · หมุนเอง ${rot}°` : p.snap ? ' · ชิดผนังอัตโนมัติ' : ''}` : x.far != null ? `<span style="color:#b91c1c">ห่างอาคารเกิน ${PIN_MAX} ม. — ไม่ได้ใช้ ย้ายมาใกล้อาคาร หรือลบ</span>` : ''}
         <div class="pinbar">${p ? `<button data-r="90" title="หมุนทวนเข็ม 90°">⟲90°</button><button data-r="15">⟲15°</button><button data-r="-15">⟳15°</button><button data-r="-90" title="หมุนตามเข็ม 90°">⟳90°</button><button data-r="0" title="กลับไปขนานผนังที่ใกล้ที่สุด">ชิดผนัง</button>` : ''}
@@ -901,7 +943,7 @@ function renderForms(){
     return `<div class="${cls}">${head}<div class="grid">
       ${sel(`area.${a.id}.mount`, a.mount, 'รูปแบบติดตั้ง', Object.entries(MOUNT).map(([k, m]) => [k, m.name]))}
       <div class="full orient">${sel(`area.${a.id}.orient`, a.orient, 'วางแผงแนวไหน', [['P',`แนวตั้ง (Portrait) — ด้านยาวตามแนวลาด${lay ? ` · ${lay.alt.P} แผง` : ''}`],['L',`แนวนอน (Landscape) — ด้านยาวตามแนวสัน${lay ? ` · ${lay.alt.L} แผง` : ''}`],['A',`อัตโนมัติ — เลือกแบบที่ได้แผงมากกว่า${lay && a.orient === 'A' ? ` (ใช้${lay.orient === 'L' ? 'แนวนอน' : 'แนวตั้ง'})` : ''}`]])}</div>
-      ${num(`area.${a.id}.tilt`, a.tilt, a.mount === 'metal' ? 'ความชันหลังคา (°)' : 'มุมเอียงแผง (°)', '1')}
+      ${num(`area.${a.id}.tilt`, a.tilt, a.mount === 'metal' ? (rg === 'center' || rg === 'line' ? 'ความชันหลังคาจั่ว (° ทั้ง 2 ฝั่งสัน)' : rg === 'top' ? 'ความชันหลังคาเพิง (°)' : 'ความชันหลังคา (°)') : 'มุมเอียงแผง (°)', '1')}
       ${g ? '' : sel(`area.${a.id}.group`, ao(a, 'group'), 'การจัดกลุ่มแผง', [['string','กลุ่มละ 1 สตริง (คู่ 2 แถว จากสันลงชายคา)'],['grid','วางเต็มพื้นที่']])}
       ${grp ? num(`area.${a.id}.sgap`, ao(a, 'sgap'), 'ระยะห่างระหว่างกลุ่มสตริง (ม.)', '0.1', 'min="0"') : ''}
       ${g ? num(`area.${a.id}.rows`, a.rows, 'แผงซ้อนต่อโต๊ะ', '1', 'min="1" max="4"') : grp ? '' : num(`area.${a.id}.walk`, a.walk, 'ทางเดินทุก ๆ (แถว, 0=ไม่มี)', '1', 'min="0"')}
@@ -910,8 +952,8 @@ function renderForms(){
       ${g ? '' : `<div class="full"><button data-act="ridge" data-id="${a.id}">✏️ ${a.ridgeLn ? 'ขีดสันหลังคาใหม่' : 'ขีดสันหลังคา'}</button></div>`}
       ${rg !== 'none' ? num(`area.${a.id}.ridgeSb`, ao(a, 'ridgeSb'), 'ระยะห่างจากสันหลังคา (ม.)', '0.1', 'min="0"') : ''}
       ${rg !== 'none' ? yn('wk', 'ทางเดินตามสัน (XS-32 กว้าง 0.4 ม.)') + yn('life', 'สายไลฟ์ไลน์ตามสัน') +yn('tray', 'รางสายไฟตามสัน (HDG 100×100)') + yn('pipe', 'ท่อน้ำล้างแผง PPR 3/4"') : ''}
-      ${g ? '' : yn('guard', 'ราวกันตกรอบขอบ (เสาทุก 3 ม.)')}
-      ${g ? '' : num(`area.${a.id}.height`, a.height, 'ความสูงอาคาร (ม.)', '0.5')}
+      ${g ? '' : sel(`area.${a.id}.guard`, ao(a, 'guard'), 'ราวกันตกรอบขอบ (เสาทุก 3 ม.)', [['1','มี — ติดตั้งใหม่ (คิดใน BOQ)'],['0','ไม่มี — ยังไม่มีราว (แจ้งเตือนความปลอดภัย)'],['na','ไม่ต้องการ']])}
+      ${g ? '' : num(`area.${a.id}.height`, a.height, a.mount === 'metal' && rg !== 'none' ? 'ความสูงชายคา (ม.)' : 'ความสูงอาคาร (ม.)', '0.5')}
       ${flat ? num(`area.${a.id}.sun`, a.sun, 'มุมแดดต่ำสุดไม่บังกัน (°)', '1') : ''}
       ${sel(`area.${a.id}.face`, a.face, 'ทิศที่แผงหัน', [['auto','อัตโนมัติ (ตามขอบยาว)'],['manual','กำหนดองศา']])}
       ${a.face === 'manual' ? num(`area.${a.id}.faceDeg`, a.faceDeg, 'องศา (0=เหนือ, 180=ใต้)', '1') : ''}
@@ -1042,7 +1084,7 @@ function roomInfo(L){
     <dt>ขนาดขั้นต่ำ</dt><dd>ด้านเดียว ${fmt(rq.LS,1)}×${fmt(rq.DS,1)} ม. · 2 ด้าน ${fmt(rq.LD,1)}×${fmt(rq.DD,1)} ม.</dd>
     <dt>ระยะตามคู่มือ</dt><dd>ข้าง ${mm(c.side)} · บน ${mm(c.top)} · ล่าง ${mm(c.bottom)} · หน้า ${mm(c.front)} · หลังชนกัน ${mm(c.b2b)} มม.<br><small>${esc(c.src)}</small></dd>
     <dt>ตู้</dt><dd>MDB ${mm(L.mdb.w)}×${mm(L.mdb.h)}×${mm(L.mdb.d)} มม. (กระแสรวม ≈ ${fmt(L.It)} A) · SmartLogger · ตู้ไฟเซอร์วิส</dd>
-    <dt>ห้อง</dt><dd>${L.type === 'out' ? 'นอกอาคาร: รั้วเชนลิงก์ + ประตู + หลังคาเมทัลชีทเพิงหมาแหงน + พื้นคอนกรีต' : 'ในอาคาร: รั้วเชนลิงก์ + ประตู ไม่มีหลังคา'}</dd>
+    <dt>ห้อง</dt><dd>${L.type === 'out' ? `นอกอาคาร: รั้วเชนลิงก์ + ประตู + หลังคาเมทัลชีท${L.roofT === 'arch' ? 'ทรงโค้ง' : 'เพิงหมาแหงน'} + พื้นคอนกรีต` : 'ในอาคาร: รั้วเชนลิงก์ + ประตู ไม่มีหลังคา'}</dd>
   </dl>${L.fit ? L.msgs.map(m => `<div class="warn">${esc(m)}</div>`).join('') : ''}`;
 }
 // สรุปผลพื้นที่ห้องอินเวอร์เตอร์ (การ์ดในแท็บ / รายงาน PDF / ข้อความส่งลูกค้าทาง LINE)
@@ -1090,7 +1132,7 @@ async function renderRoom(){
   const nt = $('#roomNote'); nt.dataset.ci ??= nt.innerHTML;
   nt.innerHTML = res ? 'บ้านพักอาศัย: อินเวอร์เตอร์ติดผนัง + ตู้โซลาร์วางข้างกัน (ไม่มีห้อง/รั้ว/MDB/SmartLogger) ระยะว่างรอบเครื่องตาม Installation manual ถ้าจุดติดตั้งไกลจากตู้เมนบ้านให้เลือก "ไกล" เพื่อเพิ่มกล่องเบรกเกอร์ที่ตู้เมน ภาพ 3D ดูได้ในแท็บ 3 (ปุ่ม "ห้อง INV")' : nt.dataset.ci;
   $('#roomHead').innerHTML = `${catHtml()}${bsel}<div class="seg" role="group" aria-label="ตำแหน่งติดตั้งอินเวอร์เตอร์">
-      <button data-rtype="out" class="${ty === 'out' ? 'on' : ''}" aria-pressed="${ty === 'out'}"><b>Outdoor · ${res ? 'ผนังนอกบ้าน' : 'นอกอาคาร'}</b><small>${res ? 'ใต้ชายคา / ทำกันสาด' : 'รั้วเชนลิงก์ + หลังคาเมทัลชีทเพิงหมาแหงน'}</small></button>
+      <button data-rtype="out" class="${ty === 'out' ? 'on' : ''}" aria-pressed="${ty === 'out'}"><b>Outdoor · ${res ? 'ผนังนอกบ้าน' : 'นอกอาคาร'}</b><small>${res ? 'ใต้ชายคา / ทำกันสาด' : 'รั้วเชนลิงก์ + หลังคาเมทัลชีท (เพิง / โค้ง)'}</small></button>
       <button data-rtype="in" class="${ty === 'in' ? 'on' : ''}" aria-pressed="${ty === 'in'}"><b>Indoor · ${res ? 'ในบ้าน / โรงรถ' : 'ในอาคาร'}</b><small>${res ? 'ผนังในร่ม อากาศถ่ายเทได้' : 'รั้วเชนลิงก์มีประตู ไม่มีหลังคา'}</small></button></div>
     <div class="grid">
     ${num('room.W', rm.W || 0, res ? 'ความยาวผนังที่ว่าง (ม.) · 0 = ให้แอปเสนอ' : 'ความยาวพื้นที่ว่าง (ม.) · 0 = ให้แอปเสนอ', '0.1', 'min="0"')}
@@ -1099,7 +1141,8 @@ async function renderRoom(){
     ${res ? sel('room.box', rm.box || '30x40', 'ขนาดตู้โซลาร์ (ลึก 20 ซม.)', [['30x40','30 × 40 ซม.'],['40x60','40 × 60 ซม.']])
       + sel('room.far', rm.far || '0', 'ระยะถึงตู้เมนบ้าน', [['0','ใกล้ — ต่อเข้าตู้เมนโดยตรง'],['1','ไกล — เพิ่มกล่อง 20×30×20 ซม. ที่ตู้เมน']])
       + sel('room.hop', rm.hop || '1.6', 'ระดับใช้งาน (กึ่งกลางตู้/เครื่อง จากพื้น)', [['1.5','1.50 ม. — ผนังเตี้ย (ควรล็อกฝาตู้)'],['1.6','1.60 ม. — ผู้ใหญ่สูง 160 ซม. ใช้งานสะดวก (แนะนำ)'],['1.7','1.70 ม. — พ้นมือเด็กมากขึ้น'],['1.8','1.80 ม. — สูงสุดที่ยังใช้งานสะดวก']])
-      + sel('room.riser', rm.riser || '1', 'รางวายเวย์แนวตั้ง', [['1','ขึ้นฝ้าข้างตู้โซลาร์ (+15 ซม.)'],['0','ไม่มี — เดินสายออกปลายรางแนวนอน']]) : ''}</div>
+      + sel('room.riser', rm.riser || '1', 'รางวายเวย์แนวตั้ง', [['1','ขึ้นฝ้าข้างตู้โซลาร์ (+15 ซม.)'],['0','ไม่มี — เดินสายออกปลายรางแนวนอน']])
+      : ty === 'out' ? sel('room.roof', rm.roof || 'shed', 'ทรงหลังคาห้อง INV', [['shed','เพิงหมาแหงน (ลาดเดียว)'],['arch','ทรงโค้ง (Arch)']]) : ''}</div>
     ${L ? roomSumHtml(R.roomA, L, Object.keys(ph).length) + roomInfo(L) : '<p class="note">ยังไม่มีอินเวอร์เตอร์ — ขีดพื้นที่และออกแบบระบบในแท็บ 1–2 ก่อน</p>'}`;
   const RES_T = {site:['ผนังที่จะติดอินเวอร์เตอร์', 'ถ่ายเต็มผนัง เห็นพื้นด้านหน้าและชายคา (ยืนห่าง 3–4 ม.)'], mdb:['ตู้เมนบ้าน (ตู้ Consumer unit)', 'เปิดฝาตู้ เห็นเมนเบรกเกอร์และช่องว่างในตู้']};
   const S2 = ROOM.SLOTS.map(s => res && RES_T[s.k] ? {...s, t:RES_T[s.k][0], h:RES_T[s.k][1]} : s), req = S2.filter(s => s.req), have = k => !!ph[k];
@@ -1347,7 +1390,7 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.7.1';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.8';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
 const reloadApp = async () => {
