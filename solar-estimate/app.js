@@ -433,7 +433,7 @@ function makeBoq(o){
   }
   const RM = o.room;
   if (RM){ const SR = {t:'ห้องอินเวอร์เตอร์', items:[]}, q = RM.qty, RQ = window.ROOM_SPEC;
-    add(SR, 'rcch', 'โครงเหล็กรางน้ำ C 100×50×20×2.3 มม. แขวนอินเวอร์เตอร์', `${RM.mode === 2 ? `2 ด้านหลังชนกัน (${RQ.railsPerFace*2} ราง)` : `ด้านเดียว (${RQ.railsPerFace} ราง)`} ยาว ${fmt(q.frameLen,1)} ม. · เสา ${q.posts} ต้น สูง ${RQ.frameH} ม. · ทาสีกันสนิม`, q.cch, 'ม.', 'ประมาณการ');
+    add(SR, 'rcch', 'โครงเหล็กรางน้ำ C 100×50×20×2.3 มม. แขวนอินเวอร์เตอร์', `${RM.mode === 2 ? `2 ด้านหลังชนกัน (${RQ.railsPerFace*2} ราง)` : `ด้านเดียว (${RQ.railsPerFace} ราง)`} ยาว ${fmt(q.frameLen,1)} ม. · เสา ${q.posts} ต้น สูง ${RM.frameH} ม. · ทาสีกันสนิม`, q.cch, 'ม.', 'ประมาณการ');
     add(SR, 'rbase', 'เพลทฐานเสาโครง + พุกเคมี', '', q.bases, 'จุด');
     add(SR, 'rhw', 'ขายึดอินเวอร์เตอร์ + น็อต', `ติดตั้งตามระยะใน Installation manual`, RM.n, 'ชุด');
     add(SR, 'rtray', 'รางเคเบิล HDG 400×100 มม. มีฝา', RM.mode === 2 ? 'ช่องรางสายไฟกลางโครง + ทางลงตู้ MDB' : 'ตามแนวบนโครง + ทางลงตู้ MDB', q.trayM, 'ม.', 'ประมาณการ');
@@ -681,7 +681,8 @@ function roomInfo(L){
   return `<dl class="kv">
     <dt>อินเวอร์เตอร์</dt><dd>${esc(L.iv.name)} × ${L.n} (ขนาด ${mm(L.w)}×${mm(L.h)}×${mm(L.d)} มม.)</dd>
     <dt>การวาง</dt><dd>${L.mode === 2 ? `2 ด้านหลังชนกัน — ด้าน A ${L.nA} เครื่อง · ด้าน B ${L.nB} เครื่อง · ช่องรางสายไฟ ${mm(L.gap - 2*window.ROOM_SPEC.frameD)} มม.` : `ด้านเดียว ${L.nA} เครื่อง`}</dd>
-    <dt>ขนาดห้อง</dt><dd>${fmt(L.W,1)} × ${fmt(L.D,1)} ม. ${L.auto ? '(แอปเสนอ — ใส่ขนาดจริงจากหน้างานเพื่อตรวจ)' : '(จากหน้างาน)'}</dd>
+    <dt>ขนาดห้อง</dt><dd>${fmt(L.W,1)} × ${fmt(L.D,1)} ม. = ${fmt(L.W*L.D,1)} ตร.ม. (เล็กที่สุดตามระยะขั้นต่ำ)${L.auto ? ' · ใส่พื้นที่ว่างจริงเพื่อตรวจว่าวางได้' : ` · พื้นที่ว่างที่มี ${fmt(L.AW,1)} × ${fmt(L.AD,1)} ม. = ${fmt(L.AW*L.AD,1)} ตร.ม.`}</dd>
+    <dt>ความสูง</dt><dd>โครง ${fmt(L.frameH,2)} ม. · รั้ว ${window.ROOM_SPEC.fenceH} ม.${L.type === 'out' ? ` · หลังคา ${fmt(L.roofHi,2)} → ${fmt(L.roofLo,2)} ม.` : ''}</dd>
     <dt>ขนาดขั้นต่ำ</dt><dd>ด้านเดียว ${fmt(rq.LS,1)}×${fmt(rq.DS,1)} ม. · 2 ด้าน ${fmt(rq.LD,1)}×${fmt(rq.DD,1)} ม.</dd>
     <dt>ระยะตามคู่มือ</dt><dd>ข้าง ${mm(c.side)} · บน ${mm(c.top)} · ล่าง ${mm(c.bottom)} · หน้า ${mm(c.front)} · หลังชนกัน ${mm(c.b2b)} มม.<br><small>${esc(c.src)}</small></dd>
     <dt>ตู้</dt><dd>MDB ${mm(L.mdb.w)}×${mm(L.mdb.h)}×${mm(L.mdb.d)} มม. (กระแสรวม ≈ ${fmt(L.It)} A) · SmartLogger · ตู้ไฟเซอร์วิส</dd>
@@ -690,24 +691,29 @@ function roomInfo(L){
 }
 async function renderRoom(){
   const L = R?.room, rm = S.room || {}, ph = await loadPhotos();
-  $('#roomHead').innerHTML = `<div class="grid">
-    <div class="full">${sel('room.type', rm.type || 'out', 'ตำแหน่งห้องอินเวอร์เตอร์', [['out','นอกอาคาร — รั้วเชนลิงก์ + หลังคาเมทัลชีทเพิงหมาแหงน'],['in','ในอาคาร — รั้วเชนลิงก์มีประตู ไม่มีหลังคา']])}</div>
-    ${num('room.W', rm.W || 0, 'ความยาวพื้นที่ (ม.) · 0 = ให้แอปเสนอ', '0.1', 'min="0"')}
-    ${num('room.D', rm.D || 0, 'ความลึกพื้นที่ (ม.) · 0 = ให้แอปเสนอ', '0.1', 'min="0"')}</div>
+  const ty = rm.type === 'in' ? 'in' : 'out';
+  $('#roomHead').innerHTML = `<div class="seg" role="group" aria-label="ตำแหน่งห้องอินเวอร์เตอร์">
+      <button data-rtype="out" class="${ty === 'out' ? 'on' : ''}" aria-pressed="${ty === 'out'}"><b>Outdoor · นอกอาคาร</b><small>รั้วเชนลิงก์ + หลังคาเมทัลชีทเพิงหมาแหงน</small></button>
+      <button data-rtype="in" class="${ty === 'in' ? 'on' : ''}" aria-pressed="${ty === 'in'}"><b>Indoor · ในอาคาร</b><small>รั้วเชนลิงก์มีประตู ไม่มีหลังคา</small></button></div>
+    <div class="grid">
+    ${num('room.W', rm.W || 0, 'ความยาวพื้นที่ว่าง (ม.) · 0 = ให้แอปเสนอ', '0.1', 'min="0"')}
+    ${num('room.D', rm.D || 0, 'ความลึกพื้นที่ว่าง (ม.) · 0 = ให้แอปเสนอ', '0.1', 'min="0"')}</div>
     ${L ? roomInfo(L) : '<p class="note">ยังไม่มีอินเวอร์เตอร์ — ขีดพื้นที่และออกแบบระบบในแท็บ 1–2 ก่อน</p>'}`;
   const S2 = ROOM.SLOTS, req = S2.filter(s => s.req), have = k => !!ph[k];
   const slot = s => `<figure class="ph ${s.req ? 'req' : ''} ${have(s.k) ? 'has' : ''}">
     <button class="thumb" data-ph="${s.k}" data-pa="${have(s.k) ? 'view' : 'pick'}" aria-label="${esc(s.t)}">${have(s.k) ? `<img src="${ph[s.k]}" alt="">` : '<span>+ เพิ่มภาพ</span>'}</button>
-    <figcaption><b>${esc(s.t)}</b>${s.req ? ' <em>จำเป็น</em>' : ''}${s.h ? `<small>${esc(s.h)}</small>` : ''}
+    <figcaption><b>${esc(s.t)}</b>${s.req ? ' <em>แนะนำ</em>' : ''}${s.h ? `<small>${esc(s.h)}</small>` : ''}
     ${have(s.k) ? `<span class="pact"><button data-ph="${s.k}" data-pa="pick">เปลี่ยน</button><button class="b-del" data-ph="${s.k}" data-pa="del">ลบ</button></span>` : ''}</figcaption></figure>`;
   const nReq = req.filter(s => have(s.k)).length, nOpt = S2.filter(s => !s.req && have(s.k)).length;
-  $('#roomPhotos').innerHTML = `<p class="pcount"><b class="${nReq < req.length ? 'bad' : 'ok'}">ภาพจำเป็น ${nReq}/${req.length}</b> · ภาพเพิ่มเติม ${nOpt}/${S2.length - req.length}</p>
-    <h3>ภาพที่จำเป็น (อย่างน้อย 2 ภาพ)</h3><div class="phgrid">${req.map(slot).join('')}</div>
+  $('#roomPhotos').innerHTML = `<p class="pcount"><b class="${nReq < req.length ? '' : 'ok'}">ภาพแนะนำ ${nReq}/${req.length}</b> · ภาพเพิ่มเติม ${nOpt}/${S2.length - req.length} · ไม่บังคับ แต่ถ้าอัปโหลดได้จะช่วยออกแบบได้แม่นขึ้น</p>
+    <h3>ภาพที่แนะนำ (ถ้ามีได้ควรใส่ 2 ภาพนี้)</h3><div class="phgrid">${req.map(slot).join('')}</div>
     <h3>ภายนอกอาคาร 4 ด้าน (ถ้าถ่ายได้)</h3><div class="phgrid">${S2.filter(s => s.g === 'ext').map(slot).join('')}</div>
     <h3>ภายในอาคาร 4 ด้าน (ถ้าถ่ายได้)</h3><div class="phgrid">${S2.filter(s => s.g === 'int').map(slot).join('')}</div>
     <p class="note">ภาพย่อเหลือด้านยาว 1,600 px และเก็บในเครื่องนี้เท่านั้น (ไม่รวมในไฟล์ .json) · ใช้ประกอบรายงาน PDF</p>`;
   $('#roomPlan').innerHTML = L ? `${ROOM.plan(L)}<div class="legend inline">${legendHtml(roomKeys(L))}</div>${ROOM.elev(L)}` : '<p class="note">ยังไม่มีผัง</p>';
 }
+document.addEventListener('click', e => { const b = e.target.closest('[data-rtype]'); if (!b) return;
+  S.room = {...(S.room || {}), type:b.dataset.rtype}; compute(); renderRoom(); });
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-pa]'); if (!b) return; const k = b.dataset.ph, act = b.dataset.pa;
   if (act === 'pick'){ photoSlot = k; $('#photoFile').click(); }

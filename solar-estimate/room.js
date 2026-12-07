@@ -23,14 +23,17 @@ window.ROOM = (() => {
       LD: r2(x0 + Math.max(cab + need(nA2), need(nB2)) + q.endPass),
       DD: r2(c.front + d + gap + d + c.front)};
     const type = rm.type === 'in' ? 'in' : 'out', msgs = [];
-    let W = +rm.W || 0, D = +rm.D || 0, auto = !(W > 0 && D > 0), mode, nA, nB, fit = true;
-    if (auto){ mode = req.LS <= 7 ? 1 : 2; W = mode === 1 ? req.LS : req.LD; D = mode === 1 ? req.DS : req.DD; nA = mode === 1 ? n : nA2; nB = mode === 1 ? 0 : nB2; }
+    // พื้นที่ว่างที่มี (AW×AD) ≠ ขนาดห้อง: ห้องทำเล็กที่สุดตามระยะขั้นต่ำ แล้ววางไว้มุมหนึ่งของพื้นที่ว่าง
+    const AW = +rm.W || 0, AD = +rm.D || 0, auto = !(AW > 0 && AD > 0);
+    const opts = [{mode:1, W:req.LS, D:req.DS, nA:n, nB:0}, {mode:2, W:req.LD, D:req.DD, nA:nA2, nB:nB2}]
+      .filter(o => auto || (o.W <= AW + 1e-6 && o.D <= AD + 1e-6)).sort((a, b) => a.W*a.D - b.W*b.D);
+    let W = AW, D = AD, mode, nA, nB, fit = true;
+    if (opts.length){ ({mode, W, D, nA, nB} = opts[0]);
+      if (!auto && mode === 2) msgs.push(`ความยาว ${AW} ม. แขวนด้านเดียวไม่พอ (ต้องการ ${req.LS} ม.) → แขวน 2 ด้านหลังชนกัน`); }
     else {
       const capS = Math.max(0, Math.floor((W - x0 - cab - q.margin - c.side)/pitch));
       const capA = Math.max(0, Math.floor((W - x0 - cab - q.endPass - c.side)/pitch)), capB = Math.max(0, Math.floor((W - x0 - q.endPass - c.side)/pitch));
-      if (D >= req.DS && capS >= n){ mode = 1; nA = n; nB = 0; }
-      else if (D >= req.DD && capA + capB >= n){ mode = 2; nB = Math.min(capB, nB2); nA = n - nB; if (nA > capA){ nA = capA; nB = n - nA; }
-        msgs.push(`ด้านเดียววางได้ ${capS} เครื่อง ไม่พอ ${n} เครื่อง → แขวน 2 ด้านหลังชนกัน`); }
+      if (D >= req.DD && capA + capB >= n){ mode = 2; nB = Math.min(capB, nB2); nA = n - nB; if (nA > capA){ nA = capA; nB = n - nA; } }
       else { fit = false;
         if (D >= req.DD){ mode = 2; nA = capA; nB = Math.min(capB, n - capA); }
         else if (D >= req.DS){ mode = 1; nA = Math.min(capS, n); nB = 0; }
@@ -54,15 +57,18 @@ window.ROOM = (() => {
     if (nA) P.clr.push([x0 + cab, yA - c.front, need(nA), c.front]);
     if (nB) P.clr.push([x0, yB, need(nB), c.front]);
     P.door = [W - q.door - 0.25, q.door];
+    // ความสูงต่ำสุด: โครงสูงพอสำหรับเครื่อง + รางบนโครง + ตู้ SmartLogger/เซอร์วิส (ติดที่ 1.2 ม.)
+    // หลังคา: ด้านต่ำ ≥ เหนือเครื่องตามคู่มือ, ≥ โครง + 0.2, ≥ 2.4 ม. (ลอดประตูได้) · ลาด 0.4 ม.
     const bottom = Math.max(c.bottom, 0.5), top = bottom + h;
-    if (top + 0.1 > q.frameH) msgs.push(`ความสูงเครื่อง + ระยะล่าง ${bottom} ม. สูงเกินโครง ${q.frameH} ม. — เพิ่มความสูงโครง`);
-    if (type === 'out' && top + c.top > q.roofLo) msgs.push(`ระยะเหนือเครื่องถึงหลังคาน้อยกว่า ${c.top} ม. — ยกหลังคาให้สูงขึ้น`);
+    const frameH = r2(Math.max(top + 0.25, 1.2 + Math.max(lh, sh) + 0.15, mdb.h));
+    const roofLo = r2(Math.max(2.4, frameH + 0.2, top + c.top)), roofHi = r2(roofLo + 0.4);
     // ปริมาณงาน
     const fLen = Math.max(0, fEnd - x0), lines = mode, posts = (Math.ceil(fLen/q.postEvery) + 1)*lines;
-    const cch = posts*q.frameH + q.railsPerFace*lines*fLen + (mode === 2 ? (Math.ceil(fLen/q.postEvery) + 1)*2*gap : 0);
+    const cch = posts*frameH + q.railsPerFace*lines*fLen + (mode === 2 ? (Math.ceil(fLen/q.postEvery) + 1)*2*gap : 0);
     const qty = {cch, bases:posts, trayM:fLen + (mode === 2 ? 0.3 : 0) + 2.5, fence:Math.max(0, 2*(W + D) - q.door),
       roof:type === 'out' ? (W + 2*q.roofOver)*(D + 2*q.roofOver) : 0, slab:type === 'out' ? W*D : 0, frameLen:fLen, posts};
-    return {iv, n, w, h, d, c, mdb, gap, mode, W:r2(W), D:r2(D), auto, type, nA, nB, fit, req, msgs, P, yA, yB, x0, fEnd, bottom, top, qty, It};
+    return {iv, n, w, h, d, c, mdb, gap, mode, W:r2(W), D:r2(D), auto, type, nA, nB, fit, req, msgs, P, yA, yB, x0, fEnd, bottom, top, qty, It,
+      frameH, roofLo, roofHi, AW:auto ? r2(W) : AW, AD:auto ? r2(D) : AD};
   }
 
   /* ---------- ภาพผัง (มุมบน) ---------- */
@@ -74,12 +80,16 @@ window.ROOM = (() => {
   let sid = 0;   // id ของ pattern ต้องไม่ซ้ำ (ภาพเดียวกันอาจอยู่ทั้งในแท็บและในรายงาน)
   function plan(L, px = 640){
     if (!L) return '';
-    const u = ++sid, E = EQ(), pad = 46, s = Math.min((px - 2*pad)/L.W, 420/L.D), Wp = L.W*s + 2*pad, Hp = L.D*s + 2*pad + 18;
-    const X = x => pad + x*s, Y = y => pad + (L.D - y)*s;           // y = 0 (ด้านประตู) อยู่ล่างภาพ
+    const AW = Math.max(L.AW, L.W), AD = Math.max(L.AD, L.D), big = AW > L.W + 0.05 || AD > L.D + 0.05;
+    const u = ++sid, E = EQ(), pad = 46, s = Math.min((px - 2*pad)/AW, 420/AD), Wp = AW*s + 2*pad, Hp = AD*s + 2*pad + 18;
+    const X = x => pad + x*s, Y = y => pad + (AD - y)*s;            // y = 0 (ด้านประตู) อยู่ล่างภาพ, ห้องอยู่มุมซ้ายล่างของพื้นที่ว่าง
     const R = (r, fill, stroke, extra = '') => `<rect x="${X(r[0])}" y="${Y(r[1] + r[3])}" width="${r[2]*s}" height="${r[3]*s}" fill="${fill}" stroke="${stroke}" ${extra}/>`;
     let g = `<defs><pattern id="cl${u}" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M0 0l8 8M8 0L0 8" stroke="${E.fence.c}" stroke-width=".6"/></pattern>
       <pattern id="ht${u}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0v6" stroke="${E.clr.c}" stroke-width="1" stroke-opacity=".5"/></pattern></defs>`;
     g += `<rect x="0" y="0" width="${Wp}" height="${Hp}" fill="#fff"/>`;
+    if (big){ g += `<rect x="${X(0)}" y="${Y(AD)}" width="${AW*s}" height="${AD*s}" fill="#e5e9ef" stroke="#9aa6b2" stroke-dasharray="8 5"/>`;
+      g += T(X(AW) - 6, Y(AD) + 16, `พื้นที่ว่างที่มี ${f2(AW)}×${f2(AD)} ม. = ${f2(AW*AD)} ตร.ม. · ใช้จริง ${f2(L.W)}×${f2(L.D)} ม. = ${f2(L.W*L.D)} ตร.ม.`, {fs:10.5, c:'#55606e', a:'end', w:600}); }
+    g += `<rect x="${X(0)}" y="${Y(L.D)}" width="${L.W*s}" height="${L.D*s}" fill="#fff"/>`;
     if (L.type === 'out'){ const o = Q().roofOver; g += `<rect x="${X(-o)}" y="${Y(L.D + o)}" width="${(L.W + 2*o)*s}" height="${(L.D + 2*o)*s}" fill="${E.roof.c2}" fill-opacity=".45" stroke="${E.roof.c}" stroke-dasharray="6 4"/>`; }
     // รั้ว (เว้นช่องประตู)
     const [dx, dw] = L.P.door, fw = 5;
@@ -96,7 +106,7 @@ window.ROOM = (() => {
     for (const cb of L.P.cab) g += R([cb.x, cb.y, cb.w, cb.d], E[cb.k].c, E[cb.k].c) + T(X(cb.x + cb.w/2), Y(cb.y) + 12, cb.k === 'logger' ? 'SL' : 'SV', {fs:9, c:E[cb.k].c, w:700});
     const m = L.P.mdb; g += R(m, E.mdb.c, '#2b323b', 'rx="2"') + T(X(m[0] + m[2]/2), Y(m[1] + m[3]/2) + 4, 'MDB', {fs:11, c:'#fff', w:700});
     // มิติ
-    g += dimH(X(0), X(L.W), pad - 18, `${f2(L.W)} ม.`) + dimV(pad - 18, Y(L.D), Y(0), `${f2(L.D)} ม.`);
+    g += dimH(X(0), X(L.W), Y(L.D) - 10, `${f2(L.W)} ม.`) + dimV(pad - 18, Y(L.D), Y(0), `${f2(L.D)} ม.`);
     if (L.P.inv.length > 1){ const a = L.P.inv.filter(v => v.face === 'A'); if (a.length > 1) g += dimH(X(a[0].x + a[0].w), X(a[1].x), Y(a[0].y + a[0].d) - 6, `${f2(L.c.side)}`, true); }
     g += T(Wp - 6, Hp - 6, `ผังห้องอินเวอร์เตอร์ (มุมบน) · ${L.type === 'out' ? 'นอกอาคาร มีหลังคา' : 'ในอาคาร ไม่มีหลังคา'} · ${L.mode === 2 ? '2 ด้านหลังชนกัน' : 'ด้านเดียว'}`, {fs:10.5, c:'#6b7785', a:'end'});
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${Wp.toFixed(1)} ${Hp.toFixed(1)}" width="100%" font-family="Sarabun, sans-serif">${g}</svg>`;
@@ -105,7 +115,7 @@ window.ROOM = (() => {
   /* ---------- รูปด้านหน้า (ด้าน A) ---------- */
   function elev(L, px = 640){
     if (!L) return '';
-    const u = ++sid, E = EQ(), q = Q(), pad = 46, Hm = L.type === 'out' ? q.roofHi + 0.2 : Math.max(q.fenceH, q.frameH) + 0.3;
+    const u = ++sid, E = EQ(), q = {...Q(), frameH:L.frameH, roofLo:L.roofLo, roofHi:L.roofHi}, pad = 46, Hm = L.type === 'out' ? q.roofHi + 0.2 : Math.max(q.fenceH, q.frameH) + 0.3;
     const s = Math.min((px - 2*pad)/L.W, 300/Hm), Wp = L.W*s + 2*pad, Hp = Hm*s + 2*pad + 10;
     const X = x => pad + x*s, Z = z => pad + (Hm - z)*s;
     const B = (x, z, w, h, fill, st, ex = '') => `<rect x="${X(x)}" y="${Z(z + h)}" width="${w*s}" height="${h*s}" fill="${fill}" stroke="${st}" ${ex}/>`;

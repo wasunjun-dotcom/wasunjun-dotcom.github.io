@@ -83,11 +83,12 @@ window.V3 = (() => {
     }
     // ห้องอินเวอร์เตอร์ (ผังจาก room.js) วางนอกมุมตะวันตกเฉียงใต้ของพื้นที่แรก
     roomC = null;
-    if (R.room){ const L = R.room, q = window.ROOM_SPEC, p0 = R.areas[0].poly.reduce((b, p) => (p[0]+p[1] < b[0]+b[1] ? p : b));
-      const ox = p0[0] - 3 - L.W, oy = p0[1] - 3 - L.D, base = L.type === 'out' ? 0.1 : 0.02;
+    if (R.room){ const L = R.room, q = {...window.ROOM_SPEC, frameH:L.frameH, roofLo:L.roofLo, roofHi:L.roofHi}, p0 = R.areas[0].poly.reduce((b, p) => (p[0]+p[1] < b[0]+b[1] ? p : b));
+      const AW = Math.max(L.AW, L.W), AD = Math.max(L.AD, L.D), ox = p0[0] - 3 - AW, oy = p0[1] - 3 - AD, base = L.type === 'out' ? 0.1 : 0.02;
       const bx = (x, y, z, w, d, h, color, o = {}) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d),
           o.op ? new THREE.MeshStandardMaterial({color, transparent:true, opacity:o.op, roughness:0.8, side:THREE.DoubleSide, depthWrite:false}) : matOf(color, o.metal ?? 0.3));
         m.position.set(ox + x + w/2, z + h/2, -(oy + y + d/2)); m.castShadow = !o.op; m.receiveShadow = true; scene.add(m); return m; };
+      if (AW > L.W + 0.05 || AD > L.D + 0.05) bx(0, 0, 0, AW, AD, 0.01, 0xc3cad3, {op:0.6});   // พื้นที่ว่างที่มี (สีเทา)
       if (L.type === 'out') bx(0, 0, 0, L.W, L.D, 0.1, 0xb9b4aa);
       else bx(0, 0, 0, L.W, L.D, 0.02, 0xd6d9de);
       // รั้วเชนลิงก์ (แผงโปร่ง + เสา) เว้นช่องประตูด้านหน้า
@@ -111,10 +112,21 @@ window.V3 = (() => {
         for (const z of [L.bottom + 0.12, L.top - 0.12]) bx(fx, fy, base + z - 0.025, fw, fd, 0.05, EQ.frame.c2, {metal:0.5}); }
       if (L.mode === 2){ const t = L.P.tray; bx(t[0], t[1], base + q.frameH - 0.15, t[2], t[3], 0.1, EQ.tray.c); bx(t[0], t[1], base + 0.1, 0.3, t[3], q.frameH - 0.2, EQ.tray.c); }
       else { const f = L.P.frame[0]; bx(f[0], f[1] - 0.15, base + q.frameH - 0.1, f[2], 0.4, 0.1, EQ.tray.c); }
-      for (const v of L.P.inv) bx(v.x, v.y, base + L.bottom, v.w, v.d, L.h, EQ.inv.c, {metal:0.2});
-      for (const cb of L.P.cab) bx(cb.x, cb.y, base + 1.2, cb.w, cb.d, cb.h, EQ[cb.k].c);
-      const m = L.P.mdb; bx(m[0], m[1], base, m[2], m[3], L.mdb.h, EQ.mdb.c);
-      roomC = {x:ox + L.W/2, z:-(oy + L.D/2), s:Math.max(L.W, L.D)};
+      // ป้ายชื่อบนหน้าเครื่อง/หน้าตู้ (INV1, INV2, … , MDB, SL, SV) — ด้าน A หันไปทาง y = 0, ด้าน B หันไปทาง y = D
+      const tag = (txt, x, y, z, w, h, back, bg, float = true) => { const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128; const g = cv.getContext('2d');
+        g.fillStyle = bg; g.fillRect(0, 0, 256, 128); g.fillStyle = '#fff'; g.font = '700 64px Sarabun, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, 128, 68, 240);
+        const t = new THREE.CanvasTexture(cv); t.encoding = THREE.sRGBEncoding;
+        const lw = Math.min(w*0.9, h*1.6), pl = new THREE.Mesh(new THREE.PlaneGeometry(lw, lw/2), new THREE.MeshBasicMaterial({map:t}));
+        pl.position.set(ox + x, z, -(oy + y) + (back ? -0.006 : 0.006)); if (back) pl.rotation.y = Math.PI; scene.add(pl);
+        // ป้ายลอยหันเข้ากล้องเสมอ มองเห็นทะลุรั้ว/หลังคา
+        if (!float) return;
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:t, depthTest:false})); sp.scale.set(0.56, 0.28, 1); sp.renderOrder = 10;
+        sp.position.set(ox + x, z + h*0.45 + 0.3, -(oy + y)); scene.add(sp); };
+      for (const v of L.P.inv){ bx(v.x, v.y, base + L.bottom, v.w, v.d, L.h, EQ.inv.c, {metal:0.2});
+        const B_ = v.face === 'B'; tag('INV' + v.i, v.x + v.w/2, B_ ? v.y + v.d : v.y, base + L.bottom + L.h*0.55, v.w, L.h, B_, '#4c2ab3'); }
+      for (const cb of L.P.cab){ bx(cb.x, cb.y, base + 1.2, cb.w, cb.d, cb.h, EQ[cb.k].c); tag(cb.k === 'logger' ? 'SL' : 'SV', cb.x + cb.w/2, cb.y, base + 1.2 + cb.h*0.6, cb.w, cb.h, false, EQ[cb.k].c, false); }
+      const m = L.P.mdb; bx(m[0], m[1], base, m[2], m[3], L.mdb.h, EQ.mdb.c); tag('MDB', m[0] + m[2]/2, m[1], base + L.mdb.h*0.7, m[2], 0.5, false, '#2b323b');
+      roomC = {x:ox + L.W/2, z:-(oy + L.D/2), s:Math.max(L.W, L.D, 4)};
     }
     else if (R.sys){ const L0 = R.areas[0], p0 = L0.poly.reduce((b, p) => (p[0]+p[1] < b[0]+b[1] ? p : b));
       const ig = new THREE.BoxGeometry(0.65, 0.9, 0.3), im = new THREE.MeshStandardMaterial({color:EQ.inv.c, roughness:0.45, metalness:0.2});
