@@ -5,6 +5,7 @@
 // พิกัดผัง: x = ตามแนวยาวโครง (กว้าง W), y = จากรั้วด้านประตู (y = 0) เข้าไปด้านใน (ลึก D) หน่วยเมตร
 window.ROOM = (() => {
   const Q = () => window.ROOM_SPEC, r2 = v => Math.ceil(v*10 - 1e-6)/10;
+  const SHED_DEG = 5;   // หลังคาเพิงห้อง INV นอกอาคาร: สูงชิดผนังอาคาร ลาดลงด้านหน้า (ประตู) 5°
 
   /* ---------- บ้านพักอาศัย: อินเวอร์เตอร์ติดผนัง + ตู้โซลาร์ข้างกัน (ไม่มีห้อง/รั้ว/MDB/SmartLogger) ----------
      พิกัด: x = ตามแนวผนัง, y = จากด้านหน้า (y = 0) ไปถึงผนัง (y = D) */
@@ -134,9 +135,10 @@ window.ROOM = (() => {
     // หลังคา: ด้านต่ำ ≥ เหนือเครื่องตามคู่มือ, ≥ โครง + 0.2, ≥ 2.4 ม. (ลอดประตูได้) · ลาด 0.4 ม.
     const bottom = Math.max(c.bottom, 0.5), top = bottom + h;
     const frameH = r2(Math.max(top + 0.25, 1.2 + Math.max(lh, sh) + 0.15, mdb.h));
-    // หลังคา: shed = เพิงหมาแหงน ลาด 0.4 ม. · arch = ทรงโค้ง ยกกลาง ~10% ของช่วง (อย่างน้อย 0.5 ม.)
-    const roofT = rm.roof === 'arch' ? 'arch' : 'shed', spanR = W + 2*q.roofOver;
-    const roofLo = r2(Math.max(2.4, frameH + 0.2, top + c.top)), roofHi = r2(roofLo + (roofT === 'arch' ? Math.max(0.5, spanR*0.1) : 0.4));
+    // หลังคา: shed = เพิงหมาแหงน สูงชิดผนังอาคาร (ด้านหลัง) ลาดลงด้านหน้า 5° — น้ำฝนจากผนังไหลออกหน้า ไม่สาดเข้าด้านข้าง
+    //         arch = ทรงโค้ง ยกกลาง ~10% ของช่วง (อย่างน้อย 0.5 ม.)
+    const roofT = rm.roof === 'arch' ? 'arch' : 'shed', spanR = W + 2*q.roofOver, depR = D + 2*q.roofOver;
+    const roofLo = r2(Math.max(2.4, frameH + 0.2, top + c.top)), roofHi = r2(roofLo + (roofT === 'arch' ? Math.max(0.5, spanR*0.1) : Math.max(0.15, depR*Math.tan(SHED_DEG*Math.PI/180))));
     // ปริมาณงาน
     const fLen = Math.max(0, fEnd - x0), lines = mode, posts = (Math.ceil(fLen/q.postEvery) + 1)*lines;
     const cch = posts*frameH + q.railsPerFace*lines*fLen + (mode === 2 ? (Math.ceil(fLen/q.postEvery) + 1)*2*gap : 0);
@@ -307,9 +309,11 @@ window.ROOM = (() => {
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${Wp.toFixed(1)} ${Hp.toFixed(1)}" width="100%" font-family="Sarabun, sans-serif">${g}</svg>`;
   }
 
-  // ความสูงหลังคาที่ตำแหน่ง x (0..W) — shed: ลาดเส้นตรงจากด้าน x = 0 · arch: พาราโบลา ชายคาเท่ากัน 2 ข้าง ยอดกลาง
+  // ความสูงหลังคาที่ตำแหน่ง x (0..W) — arch: พาราโบลา ชายคาเท่ากัน 2 ข้าง ยอดกลาง · shed: ไม่ลาดตาม x (ลาดตามความลึก ใช้ roofY)
   function roofZ(L, o){ const lo = L.roofLo, hi = L.roofHi, span = L.W + 2*o;
-    return L.roofT === 'arch' ? x => { const t = (x + o)/span*2 - 1; return lo + (hi - lo)*(1 - t*t); } : x => hi - (hi - lo)*(x + o)/span; }
+    return L.roofT === 'arch' ? x => { const t = (x + o)/span*2 - 1; return lo + (hi - lo)*(1 - t*t); } : () => lo; }
+  // shed: ความสูงที่ระยะ y จากด้านหน้า (y = 0 หน้า ต่ำ → y = D หลังชิดผนัง สูง)
+  function roofY(L, o){ const lo = L.roofLo, hi = L.roofHi, dep = L.D + 2*o; return y => lo + (hi - lo)*(y + o)/dep; }
 
   /* ---------- รูปด้านหน้า (ด้าน A) ---------- */
   function elev(L, px = 640){
@@ -325,9 +329,10 @@ window.ROOM = (() => {
     g += B(0, 0, L.W, q.fenceH, `url(#cl2-${u})`, E.fence.c, 'stroke-dasharray="5 3"');
     if (L.type === 'out'){ const o = q.roofOver, z = roofZ(L, o), arch = L.roofT === 'arch';
       g += arch ? `<path d="M${X(-o)} ${Z(q.roofLo)}Q${X(L.W/2)} ${Z(2*q.roofHi - q.roofLo)} ${X(L.W + o)} ${Z(q.roofLo)}" fill="none" stroke="${E.roof.c}" stroke-width="5"/>`
-        : `<path d="M${X(-o)} ${Z(q.roofHi)}L${X(L.W + o)} ${Z(q.roofLo)}" stroke="${E.roof.c}" stroke-width="5"/>`;
+        // มองจากด้านหน้า: ขอบหน้าต่ำ (เส้นหนา) + ขอบหลังชิดผนังสูง (เส้นบาง) — หลังคาลาดเข้าหาผู้มอง
+        : `<path d="M${X(-o)} ${Z(q.roofHi)}H${X(L.W + o)}" stroke="${E.roof.c}" stroke-width="1.5" stroke-dasharray="6 3"/><path d="M${X(-o)} ${Z(q.roofHi)}L${X(-o)} ${Z(q.roofLo)}M${X(L.W + o)} ${Z(q.roofHi)}L${X(L.W + o)} ${Z(q.roofLo)}" stroke="${E.roof.c}" stroke-width="1.5"/><path d="M${X(-o)} ${Z(q.roofLo)}H${X(L.W + o)}" stroke="${E.roof.c}" stroke-width="5"/>`;
       g += `<path d="M${X(0)} ${Z(0)}V${Z(z(0))}M${X(L.W)} ${Z(0)}V${Z(z(L.W))}" stroke="${E.roof.c}" stroke-width="3"/>`;
-      g += T(X(L.W/2), Z(arch ? q.roofHi : (q.roofHi + q.roofLo)/2) - 8, arch ? 'หลังคาเมทัลชีททรงโค้ง' : 'หลังคาเมทัลชีทเพิงหมาแหงน', {fs:10.5, c:'#4b5563'}); }
+      g += T(X(L.W/2), Z(q.roofHi) - 8, arch ? 'หลังคาเมทัลชีททรงโค้ง' : `หลังคาเมทัลชีทเพิงหมาแหงน — สูงชิดผนัง ลาดลงด้านหน้า ${SHED_DEG}°`, {fs:10.5, c:'#4b5563'}); }
     // โครง: เสา + ราง 2 ชั้น
     const fl = L.fEnd - L.x0, k = Math.ceil(fl/q.postEvery);
     for (let i = 0; i <= k; i++) g += B(L.x0 + fl*i/k - 0.03, 0, 0.06, q.frameH, E.frame.c, E.frame.c);
@@ -373,5 +378,5 @@ window.ROOM = (() => {
       cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height); URL.revokeObjectURL(u); res(cv.toDataURL('image/jpeg', 0.82)); };
     im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('อ่านไฟล์ภาพไม่ได้')); }; im.src = u; });
 
-  return {layout, assess, plan, elev, roofZ, SLOTS, photos, shrink};
+  return {layout, assess, plan, elev, roofZ, roofY, SLOTS, photos, shrink, SHED_DEG};
 })();

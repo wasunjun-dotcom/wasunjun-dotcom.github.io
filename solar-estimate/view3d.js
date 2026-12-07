@@ -197,15 +197,18 @@ window.V3 = (() => {
         bx(Math.min(x1, x2) - 0.01, Math.min(y1, y2) - 0.01, base + fH - 0.03, along ? len : 0.03, along ? 0.03 : len, 0.03, fc); };
       side(0, 0, dx, 0); side(dx + dw, 0, L.W, 0); side(0, 0, 0, L.D); side(L.W, 0, L.W, L.D); side(0, L.D, L.W, L.D);
       bx(dx + 0.02, -0.02, base, dw - 0.04, 0.03, fH - 0.05, EQ.fence.c2, {op:0.45});
-      // หลังคาเพิงหมาแหงน (สูงด้าน x = 0 ลาดลงไปด้าน x = W)
+      // หลังคาเพิงหมาแหงน (สูงชิดผนังอาคาร ลาดลงด้านหน้า 5°)
       // หลังคาทรงโค้ง (arch): ต่อแผ่นสั้น ๆ ตามโค้งพาราโบลา ชายคา 2 ข้างเท่ากัน
       if (L.type === 'out'){ const o = q.roofOver, span = L.W + 2*o, zAt = window.ROOM.roofZ(L, o), mat = new THREE.MeshStandardMaterial({color:EQ.roof.c2, metalness:0.4, roughness:0.5, side:THREE.DoubleSide});
-        const seg = L.roofT === 'arch' ? 16 : 1;
-        for (let i = 0; i < seg; i++){ const xa = -o + span*i/seg, xb = -o + span*(i + 1)/seg, za = zAt(xa), zb = zAt(xb);
+        const arch = L.roofT === 'arch', zY = window.ROOM.roofY ? window.ROOM.roofY(L, o) : () => L.roofLo;
+        if (arch) for (let i = 0; i < 16; i++){ const xa = -o + span*i/16, xb = -o + span*(i + 1)/16, za = zAt(xa), zb = zAt(xb);
           const rf = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(xb - xa, zb - za) + 0.01, 0.04, L.D + 2*o), mat);
           rf.position.set(ox + (xa + xb)/2, (za + zb)/2, -(oy + L.D/2)); rf.rotation.z = Math.atan2(zb - za, xb - xa); rf.castShadow = true; G.add(rf); }
+        else { // เพิง: สูงด้านหลัง (y = D ชิดผนังอาคาร) ลาดลงด้านหน้า (y = 0 ประตู)
+          const dep = L.D + 2*o, rise = L.roofHi - L.roofLo, rf = new THREE.Mesh(new THREE.BoxGeometry(span, 0.04, Math.hypot(dep, rise) + 0.01), mat);
+          rf.position.set(ox + L.W/2, (L.roofLo + L.roofHi)/2, -(oy + L.D/2)); rf.rotation.x = Math.atan2(rise, dep); rf.castShadow = true; G.add(rf); }
         const nx = Math.max(1, Math.ceil(L.W/q.roofPost));
-        for (let i = 0; i <= nx; i++){ const x = L.W*i/nx; for (const y of [0, L.D]) bx(x - 0.05, y - 0.05, 0, 0.1, 0.1, zAt(x) - 0.02, EQ.roof.c, {metal:0.5}); } }
+        for (let i = 0; i <= nx; i++){ const x = L.W*i/nx; for (const y of [0, L.D]) bx(x - 0.05, y - 0.05, 0, 0.1, 0.1, (arch ? zAt(x) : zY(y)) - 0.02, EQ.roof.c, {metal:0.5}); } }
       // โครงเหล็กรางน้ำ: เสา + ราง 2 ชั้นต่อด้าน
       const fl = L.fEnd - L.x0, k = Math.max(1, Math.ceil(fl/q.postEvery));
       for (const [fx, fy, fw, fd] of L.P.frame){

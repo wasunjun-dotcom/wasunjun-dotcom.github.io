@@ -678,7 +678,7 @@ function makeBoq(o, part){
     add(SR, 'rdoor', 'ประตูรั้วเชนลิงก์ + กุญแจ', `กว้าง ${RQ.door} ม.`, 1, 'ชุด');
     if (RM.type === 'out'){
       if (RM.roofT === 'arch') add(SR, 'rroof', 'หลังคาเมทัลชีททรงโค้ง (Arch)', `รวมโครงเหล็กดัดโค้งและเสา · ยกกลาง ${fmt(RM.roofHi - RM.roofLo, 2)} ม. · ยื่นชายคา ${RQ.roofOver} ม. รอบด้าน (พื้นที่ตามโค้ง)`, q.roof, 'ตร.ม.', 'ประมาณการ', PR.rroofArch, 'rroofArch');
-      else add(SR, 'rroof', 'หลังคาเมทัลชีททรงเพิงหมาแหงน', `รวมโครงเหล็กและเสา · ยื่นชายคา ${RQ.roofOver} ม. รอบด้าน`, q.roof, 'ตร.ม.', 'ประมาณการ');
+      else add(SR, 'rroof', 'หลังคาเมทัลชีททรงเพิงหมาแหงน', `สูงชิดผนังอาคาร ลาดลงด้านหน้า ${ROOM.SHED_DEG || 5}° · รวมโครงเหล็ก เสา และแฟลชชิ่งกันน้ำชิดผนัง · ยื่นชายคา ${RQ.roofOver} ม. รอบด้าน`, q.roof, 'ตร.ม.', 'ประมาณการ');
       add(SR, 'rslab', 'พื้นคอนกรีตเสริมเหล็ก หนา 10 ซม.', '', q.slab, 'ตร.ม.', 'ประมาณการ'); }
     sec.push(SR); }
   const kw = o.kwp, lump = (min, perKw) => Math.max(min, perKw*kw);
@@ -1147,7 +1147,7 @@ function roomInfo(L){
     <dt>อินเวอร์เตอร์</dt><dd>${esc(L.iv.name)} × ${L.n} (ขนาด ${mm(L.w)}×${mm(L.h)}×${mm(L.d)} มม.)</dd>
     <dt>การวาง</dt><dd>${L.mode === 2 ? `2 ด้านหลังชนกัน — ด้าน A ${L.nA} เครื่อง · ด้าน B ${L.nB} เครื่อง · ช่องรางสายไฟ ${mm(L.gap - 2*window.ROOM_SPEC.frameD)} มม.` : `ด้านเดียว ${L.nA} เครื่อง`}</dd>
     <dt>ขนาดห้อง</dt><dd>${fmt(L.W,1)} × ${fmt(L.D,1)} ม. = ${fmt(L.W*L.D,1)} ตร.ม. (เล็กที่สุดตามระยะขั้นต่ำ)${L.auto ? ' · ใส่พื้นที่ว่างจริงเพื่อตรวจว่าวางได้' : ` · พื้นที่ว่างที่มี ${fmt(L.AW,1)} × ${fmt(L.AD,1)} ม. = ${fmt(L.AW*L.AD,1)} ตร.ม.`}</dd>
-    <dt>ความสูง</dt><dd>โครง ${fmt(L.frameH,2)} ม. · รั้ว ${window.ROOM_SPEC.fenceH} ม.${L.type === 'out' ? ` · หลังคา ${fmt(L.roofHi,2)} → ${fmt(L.roofLo,2)} ม.` : ''}</dd>
+    <dt>ความสูง</dt><dd>โครง ${fmt(L.frameH,2)} ม. · รั้ว ${window.ROOM_SPEC.fenceH} ม.${L.type === 'out' ? (L.roofT === 'arch' ? ` · หลังคาโค้ง ชายคา ${fmt(L.roofLo,2)} ยอด ${fmt(L.roofHi,2)} ม.` : ` · หลังคา ชิดผนัง ${fmt(L.roofHi,2)} → หน้า ${fmt(L.roofLo,2)} ม. (ลาด ${ROOM.SHED_DEG || 5}°)`) : ''}</dd>
     <dt>ขนาดขั้นต่ำ</dt><dd>ด้านเดียว ${fmt(rq.LS,1)}×${fmt(rq.DS,1)} ม. · 2 ด้าน ${fmt(rq.LD,1)}×${fmt(rq.DD,1)} ม.</dd>
     <dt>ระยะตามคู่มือ</dt><dd>ข้าง ${mm(c.side)} · บน ${mm(c.top)} · ล่าง ${mm(c.bottom)} · หน้า ${mm(c.front)} · หลังชนกัน ${mm(c.b2b)} มม.<br><small>${esc(c.src)}</small></dd>
     <dt>ตู้</dt><dd>MDB ${mm(L.mdb.w)}×${mm(L.mdb.h)}×${mm(L.mdb.d)} มม. (กระแสรวม ≈ ${fmt(L.It)} A) · SmartLogger · ตู้ไฟเซอร์วิส</dd>
@@ -1457,7 +1457,7 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.8.2';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.8.3';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
 const reloadApp = async () => {
