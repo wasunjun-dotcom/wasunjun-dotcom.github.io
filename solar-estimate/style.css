@@ -7,6 +7,9 @@ header{background:var(--g-main);border-bottom:2px solid var(--gold);color:#fff;p
 header h1{font-size:19px;margin:0;flex:1;line-height:1.2}
 header small{display:block;font-weight:400;color:var(--gold-l);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hbtn{background:#ffffff14;color:#fff;border:1px solid var(--gold-l);border-radius:10px;padding:8px 14px;font:inherit;font-size:15px}
+.hbtn.hicon{padding:6px 11px;font-size:20px;line-height:1.1}
+.hbtn.spin{opacity:.6;pointer-events:none}
+.ver{font-size:11px;font-weight:600;color:var(--gold-l);border:1px solid #ffffff40;border-radius:6px;padding:0 5px;vertical-align:middle}
 nav#tabs{display:flex;background:#fff;border-bottom:1px solid var(--line)}
 nav#tabs button{flex:1;border:0;background:none;font:inherit;font-size:15px;padding:11px 4px;color:var(--mute);border-bottom:3px solid transparent;min-height:44px}
 nav#tabs button.on{color:var(--navy);font-weight:700;border-image:var(--g-gold) 1;border-bottom:3px solid}
@@ -77,6 +80,11 @@ body.drawing .tools .busy{display:flex}body.drawing .tools .idle{display:none}
   background:linear-gradient(#ff2d2d,#ff2d2d) center/2px 100% no-repeat,linear-gradient(#ff2d2d,#ff2d2d) center/100% 2px no-repeat;filter:drop-shadow(0 0 1.5px #fff)drop-shadow(0 0 1px #fff)}
 #cross::after{content:'';position:absolute;left:50%;top:50%;width:8px;height:8px;margin:-5px 0 0 -5px;border:1px solid #fff;border-radius:50%}
 body.aim #cross{display:block}body.drawing #mapLegend{display:none}
+.b-pin{background:#ede7ff;color:#4c2ab3;font-weight:600}
+body.picking .b-pin{background:#6d4ae0;color:#fff;box-shadow:0 0 0 3px #6d4ae055}
+body.picking #map{cursor:crosshair}body.picking #mapLegend{display:none}
+.pinv i{display:block;width:0;height:0;margin:-1px auto 0;border:5px solid transparent;border-top:7px solid #6d4ae0;border-bottom:0}
+.pinv span{display:block;background:#6d4ae0;color:#fff;font:700 11px/22px Sarabun,sans-serif;text-align:center;border-radius:6px;border:2px solid #fff;box-shadow:0 1px 4px #0007}
 #cross{z-index:1001}
 .tools #addPt{display:none}body.aim .tools #addPt{display:inline-block;font-weight:700}
 .tools .tg{opacity:.6}.tools .tg.on{opacity:1;background:var(--navy);color:#fff;border-color:var(--navy)}

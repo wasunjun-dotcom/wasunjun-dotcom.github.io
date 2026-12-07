@@ -230,6 +230,29 @@ function sizeStrings(lens, mod){
   return best;
 }
 
+/* ---------- ตำแหน่งจุดติดตั้งอินเวอร์เตอร์ (จิ้มบนแผนที่) ----------
+   ห้อง/ผนังอุปกรณ์หมุนให้ขนานกับขอบอาคารที่ใกล้ที่สุด ด้านหลัง (y = D) ชิดผนังนั้น
+   จิ้มนอกอาคาร = ติดผนังด้านนอก (outdoor) · จิ้มในอาคาร = ติดผนังด้านใน (indoor, ภาพ 3D ซูมเข้าไปในอาคาร) */
+function placeRoom(out){
+  const Lr = out.room, pin = S.room?.pin; if (!Lr || !pin || !out.P) return null;
+  const q = out.P.xy(pin), AW = Math.max(Lr.AW || 0, Lr.W), AD = Math.max(Lr.AD || 0, Lr.D);
+  let best = null;
+  for (const A of out.areas){ const pl = A.poly;
+    for (let i = 0; i < pl.length; i++){ const a = pl[i], b = pl[(i+1) % pl.length], dx = b[0]-a[0], dy = b[1]-a[1], l2 = dx*dx + dy*dy; if (l2 < 0.01) continue;
+      const t = Math.max(0, Math.min(1, ((q[0]-a[0])*dx + (q[1]-a[1])*dy)/l2)), d = Math.hypot(q[0] - a[0] - dx*t, q[1] - a[1] - dy*t);
+      if (!best || d < best.d) best = {d, a, b, t, A}; } }
+  const host = out.areas.find(A => pip(q, A.poly)) || null, indoor = !!(host && +host.a.height > 0);
+  let e2 = [0, 1], O = [q[0] - AW/2, q[1] - AD/2], snap = false;
+  if (best && best.d <= AD + 6){ const len = Math.hypot(best.b[0]-best.a[0], best.b[1]-best.a[1]), u = [(best.b[0]-best.a[0])/len, (best.b[1]-best.a[1])/len], n = [-u[1], u[0]];
+    const tm = Math.min(0.5, AW/2/len), t = Math.max(tm, Math.min(1 - tm, best.t)), F = [best.a[0] + u[0]*len*t, best.a[1] + u[1]*len*t];
+    const nIn = pip([F[0] + n[0]*0.3, F[1] + n[1]*0.3], best.A.poly), pinIn = pip(q, best.A.poly);
+    e2 = (nIn === pinIn) ? [-n[0], -n[1]] : n;            // ชี้จากจุดที่จิ้มเข้าหาผนัง
+    const e1 = [e2[1], -e2[0]]; O = [F[0] - e1[0]*AW/2 - e2[0]*AD, F[1] - e1[1]*AW/2 - e2[1]*AD]; snap = true; }
+  const e1 = [e2[1], -e2[0]], W_ = (u, v) => [O[0] + e1[0]*u + e2[0]*v, O[1] + e1[1]*u + e2[1]*v];
+  return {O, e1, e2, ang:Math.atan2(e1[1], e1[0]), AW, AD, snap, indoor, hostId:indoor ? host.a.id : null,
+    hostName:host?.a.name || '', corners:[W_(0,0), W_(AW,0), W_(AW,AD), W_(0,AD)].map(out.P.ll), front:out.P.ll(W_(AW/2, -1.2))};
+}
+
 const strTxt = s => s.sLo && s.sLo !== s.s ? `${s.sLo}–${s.s}` : `${s.s}`;
 
 /* ---------- main calculation ---------- */
@@ -281,6 +304,7 @@ function calc(){
   const rmC = {...(S.room || {}), cat:S.cat === 'res' ? 'res' : 'ci'};
   out.room = out.sys && window.ROOM ? ROOM.layout(out.sys, rmC) : null;
   out.roomA = out.room ? ROOM.assess(out.room, out.sys, rmC) : null;
+  out.place = placeRoom(out);
   if (out.room && !out.room.fit) out.warn.push('ห้องอินเวอร์เตอร์: ' + out.room.msgs[0]);
   else if (out.roomA && !out.roomA.hOK) out.warn.push('ห้องอินเวอร์เตอร์: ' + out.roomA.lim.at(-1));
   out.boq = makeBoq(out);
@@ -497,7 +521,9 @@ legendCtl.onAdd = () => { const d = L.DomUtil.create('div', 'legend'); d.id = 'm
 legendCtl.addTo(map);
 function drawLegend(){ const d = $('#mapLegend'); if (!d) return; const k = legendKeys();
   d.innerHTML = k.length ? `<b>สัญลักษณ์</b>${legendHtml(k)}` : ''; d.style.display = k.length ? '' : 'none';
-  const l3 = $('#d3legend'); if (l3) l3.innerHTML = legendHtml(legendKeys(R?.room ? roomKeys(R.room).filter(k => k !== 'clr') : R?.sys ? ['inv','mdb'] : [])); }
+  const l3 = $('#d3legend'), k3 = legendKeys(R?.room ? roomKeys(R.room).filter(k => k !== 'clr') : R?.sys ? ['inv','mdb'] : []);
+  if (l3){ l3.innerHTML = k3.length ? `<b>สัญลักษณ์</b>${legendHtml(k3)}` : '';
+    if (!l3.dataset.t){ l3.dataset.t = 1; l3.classList.toggle('min', innerWidth < 700); l3.style.cursor = 'pointer'; l3.addEventListener('click', () => l3.classList.toggle('min')); } } }
 map.on('moveend', () => { const c = map.getCenter(); S.center = [c.lat, c.lng]; S.zoom = map.getZoom(); updateEarth(); save(); });
 function updateEarth(){ const c = map.getCenter(); $('#gearth').href = `https://earth.google.com/web/@${c.lat.toFixed(6)},${c.lng.toFixed(6)},30a,250d,35y,0h,0t,0r`; }
 
@@ -564,7 +590,26 @@ function newArea(kind, pts){
   const mt = S.areas.find(a => a.kind === 'pv')?.mount || 'metal', M = MOUNT[mt];
   return {id:uid(), kind, name:'พื้นที่ '+n, pts, mount:mt, tilt:M.tilt, orient:M.orient, rows:M.rows, setback:M.setback, face:'auto', faceDeg:180, height:M.height, walk:M.walk, sun:M.sun};
 }
-map.on('click', e => { if (!drawing || drawOpt.aim) return; addPt([e.latlng.lat, e.latlng.lng]); });
+map.on('click', e => { if (picking){ setPin([e.latlng.lat, e.latlng.lng]); return; } if (!drawing || drawOpt.aim) return; addPt([e.latlng.lat, e.latlng.lng]); });
+// จุดติดตั้งอินเวอร์เตอร์: กดปุ่ม 📍 แล้วแตะแผนที่ (ลากหมุดเพื่อปรับได้) — กรอบสีม่วง = ขนาดพื้นที่ติดตั้งจากแท็บ 4 หมุนตามขอบอาคาร
+let picking = false;
+const gPin = L.layerGroup().addTo(map);
+function pickPin(){ if (drawing) endDraw(); picking = true; document.body.classList.add('picking');
+  $('#hint').textContent = 'แตะแผนที่ตรงจุดวางอินเวอร์เตอร์ — นอกอาคาร = ติดผนังด้านนอก · ในอาคาร = ติดผนังด้านใน (ระบบหมุนให้ขนานขอบอาคารที่ใกล้ที่สุด)'; $('#hint').classList.remove('hide'); }
+function setPin(ll){ picking = false; document.body.classList.remove('picking'); $('#hint').classList.add('hide');
+  S.room = {...(S.room || {}), pin:ll}; compute(); const p = R.place;
+  if (p){ const t = p.indoor ? 'in' : 'out'; if (S.room.type !== t){ S.room.type = t; compute(); renderForms(); }
+    toast(p.indoor ? `จุด INV ในอาคาร (${p.hostName}) — ติดผนังด้านใน · ดูภาพ 3D → "ห้อง INV"` : `จุด INV นอกอาคาร${p.snap ? ' — ชิดผนังที่ใกล้ที่สุด' : ''} · ดูภาพ 3D → "ห้อง INV"`); }
+  else toast('วางจุดแล้ว — ต้องมีพื้นที่ติดตั้งและระบบอินเวอร์เตอร์ก่อนจึงจะแสดงกรอบ'); }
+function drawPin(){ gPin.clearLayers(); const pin = S.room?.pin; $('#pinBtn').textContent = pin ? '📍 ย้ายจุด INV' : '📍 จุดติดตั้ง INV'; if (!pin) return;
+  const p = R?.place;
+  if (p){ L.polygon(p.corners, {color:EQ.inv.c, weight:2, fillOpacity:0.25, interactive:false}).addTo(gPin);
+    L.polyline([p.corners[0], p.corners[1]], {color:'#fff', weight:2, dashArray:'3 3', interactive:false}).addTo(gPin); }   // เส้นขาว = ด้านหน้า (ทางเข้า/ที่ยืนใช้งาน)
+  const mk = L.marker(pin, {draggable:true, title:'จุดติดตั้งอินเวอร์เตอร์ — ลากเพื่อย้าย', icon:L.divIcon({className:'pinv', html:'<span>INV</span><i></i>', iconSize:[38,30], iconAnchor:[19,30]})}).addTo(gPin);
+  mk.on('dragend', e => { const q = e.target.getLatLng(); setPin([q.lat, q.lng]); });
+  mk.bindPopup(() => { const d = document.createElement('div'); d.innerHTML = `<b>จุดติดตั้งอินเวอร์เตอร์</b><br>${p ? (p.indoor ? 'ในอาคาร · ' + esc(p.hostName) : 'นอกอาคาร') + ` · ${fmt(p.AW,1)}×${fmt(p.AD,1)} ม.` : ''}<br><button class="b-ex" style="margin-top:6px">ลบจุดนี้</button>`;
+    d.querySelector('button').onclick = () => { delete S.room.pin; map.closePopup(); compute(); toast('ลบจุด INV แล้ว — 3D กลับไปวางข้างอาคาร'); }; return d; }); }
+$('#pinBtn').onclick = () => picking ? (picking = false, document.body.classList.remove('picking'), $('#hint').classList.add('hide')) : pickPin();
 // ย้อนกลับการแก้ไขจุดของพื้นที่ (ลาก / เพิ่ม / ลบจุด)
 const hist = [];
 function pushHist(a){ hist.push({id:a.id, pts:a.pts.map(p => [...p])}); if (hist.length > 50) hist.shift(); $('#undoEdit').classList.remove('hide'); }
@@ -577,7 +622,7 @@ function drawAreas(){
   for (const a of S.areas){
     const pv = a.kind === 'pv', sel = a.id === selId;
     const pg = L.polygon(a.pts, {color:pv ? EQ.area.c : EQ.ex.c, weight:sel ? 3.5 : 2, fillOpacity:pv ? 0.06 : 0.3, dashArray:pv ? null : '5 4'}).addTo(gAreas);
-    pg.on('click', ev => { if (drawing) return; L.DomEvent.stopPropagation(ev); selId = a.id; drawAreas(); renderForms(); });
+    pg.on('click', ev => { if (drawing || picking) return; L.DomEvent.stopPropagation(ev); selId = a.id; drawAreas(); renderForms(); });
     polys[a.id] = pg;
     if (sel) editHandles(a, pg);
   }
@@ -1067,10 +1112,29 @@ function setTab(t){ tab = t; document.body.dataset.tab = t; document.querySelect
   if (t === 'room') renderRoom(); }
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => setTab(b.dataset.t));
 
-function compute(){ R = calc(); drawAreas(); drawMods(); drawLegend(); renderResults(); if (tab === 'boq') renderBoq(); if (tab === 'room') renderRoom(); if (tab === 'd3' && window.V3) V3.show(R, S); save(); }
+function compute(){ R = calc(); drawAreas(); drawMods(); drawPin(); drawLegend(); renderResults(); if (tab === 'boq') renderBoq(); if (tab === 'room') renderRoom(); if (tab === 'd3' && window.V3) V3.show(R, S); save(); }
 window.PWS = {get R(){ return R; }, get S(){ return S; }, compute, map};
 
 updateEarth(); compute(); renderForms();
 if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBounds(), {padding:[40,40], maxZoom:20});
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+/* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
+const APP_VER = '1.4';   // ให้ตรงกับ C ใน sw.js
+$('#ver').textContent = 'v' + APP_VER;
+const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
+$('#btnRefresh').onclick = async () => {
+  const btn = $('#btnRefresh'); btn.classList.add('spin');
+  clearTimeout(saveT); const all = loadAll(); S.updated = Date.now(); all[S.id] = S; saveAll(all);   // บันทึกโครงการทันที
+  try { localStorage.setItem(LS+'-last', S.id); } catch(e) {}
+  if (!navigator.onLine){ toast('ไม่มีอินเทอร์เน็ต — บันทึกโครงการไว้ในเครื่องแล้ว · เปิดจากที่เก็บในเครื่อง'); setTimeout(() => location.reload(), 900); return; }
+  toast('บันทึกโครงการแล้ว — กำลังโหลดเวอร์ชันล่าสุด…');
+  let latest = '';
+  try { const t = await (await fetch('sw.js?v=' + Date.now(), {cache:'no-store'})).text(); latest = (t.match(/pws-estimate-([\d.]+)/) || [])[1] || ''; } catch(e) {}
+  try { await Promise.all(APP_FILES.map(f => fetch(f, {cache:'reload'}).catch(() => {}))); } catch(e) {}   // ล้าง HTTP cache ของไฟล์แอป
+  try { if (navigator.serviceWorker){ const rg = await navigator.serviceWorker.getRegistration(); await rg?.update(); } } catch(e) {}
+  try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch(e) {}
+  if (latest && latest !== APP_VER) toast(`พบเวอร์ชันใหม่ v${latest} — กำลังเปิดใหม่…`);
+  setTimeout(() => location.replace(location.pathname + '?r=' + Date.now()), 700);
+};
 }

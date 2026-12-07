@@ -1,6 +1,6 @@
 // ภาพ 3 มิติ: พื้นภาพดาวเทียม + อาคารทรงกล่องตามเส้นที่ขีด + แผง (InstancedMesh) + อินเวอร์เตอร์
 window.V3 = (() => {
-  let rnd, scene, cam, ctl, host, ground, satTex = null, satOn = true, key = '', box = null, buildNo = 0, satP = Promise.resolve(), roomC = null;
+  let rnd, scene, cam, ctl, host, ground, satTex = null, satOn = true, key = '', box = null, buildNo = 0, satP = Promise.resolve(), roomC = null, G = null, bMesh = {}, modMesh = null;
   const ok = () => window.THREE && THREE.OrbitControls, EQ = window.EQUIP;
   function init(){
     host = document.getElementById('d3host');
@@ -20,8 +20,21 @@ window.V3 = (() => {
     const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({color, roughness:0.85, transparent:op < 1, opacity:op}));
     m.position.y = base; m.castShadow = m.receiveShadow = true; scene.add(m); return m;
   }
+  // กลุ่มของห้อง/ผนังอินเวอร์เตอร์: พิกัดภายใน x = แนวยาว, y = ลึก (ด้านหลัง y = D ชิดผนังอาคาร)
+  // มีจุดที่จิ้มบนแผนที่ (R.place) → ย้าย+หมุนไปตรงนั้น · ไม่มี → วางนอกมุมตะวันตกเฉียงใต้ของพื้นที่แรกแบบเดิม
+  function roomGroup(R, p0, AW, AD){ G = new THREE.Group(); const p = R.place;
+    if (p){ G.position.set(p.O[0], 0, -p.O[1]); G.rotation.y = p.ang; } else G.position.set(p0[0] - 3 - AW, 0, -(p0[1] - 3 - AD));
+    scene.add(G); G.updateMatrixWorld(true); return G; }
+  function roomFocus(R, cx, cy, s){ const c = G.localToWorld(new THREE.Vector3(cx, 0, -cy)), f = new THREE.Vector3(0, 0, 1).applyQuaternion(G.quaternion);
+    const p = R.place;
+    return {x:c.x, z:c.z, s, fx:f.x, fz:f.z, indoor:!!p?.indoor, hostId:p?.hostId}; }
+  // มุมมองห้อง INV ในอาคาร: ทำอาคารและแผงบนหลังคาให้โปร่ง เพื่อมองทะลุเข้าไปเห็นจุดติดตั้ง
+  function cutaway(on){ for (const [id, m] of Object.entries(bMesh)){ const x = !!(on && roomC?.indoor && id === String(roomC.hostId));
+      m.material.transparent = x; m.material.opacity = x ? 0.22 : 1; m.material.depthWrite = !x; m.castShadow = !x; m.material.needsUpdate = true; if (m.userData.ed) m.userData.ed.visible = x; }
+    if (modMesh){ const x = !!(on && roomC?.indoor); modMesh.material.transparent = x; modMesh.material.opacity = x ? 0.18 : 1; modMesh.material.depthWrite = !x; modMesh.material.needsUpdate = true; } }
   function build(R, S){
     while (scene.children.length) scene.remove(scene.children[0]);
+    bMesh = {}; modMesh = null;
     scene.add(new THREE.HemisphereLight(0xffffff, 0x6b7785, 0.75));
     const sun = new THREE.DirectionalLight(0xffffff, 0.85); scene.add(sun);
     const P = R.P, all = S.areas.flatMap(a => a.pts).map(P.xy);
@@ -40,7 +53,8 @@ window.V3 = (() => {
     // buildings
     const height = {};
     for (const L of R.areas){ const a = L.a, h = +a.height || 0; height[a.id] = h;
-      if (h > 0) extrude(L.poly, h, 0, a.mount === 'metal' ? 0xd9dde2 : 0xcfc9bf);
+      if (h > 0){ const m = bMesh[a.id] = extrude(L.poly, h, 0, a.mount === 'metal' ? 0xd9dde2 : 0xcfc9bf);
+        const ed = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({color:0x1f2a44})); ed.position.copy(m.position); ed.visible = false; m.userData.ed = ed; scene.add(ed); }
       else extrude(L.poly, 0.05, 0, 0x8c9a7a); }
     // obstacles: sit on the roof that contains them
     for (const a of S.areas.filter(x => x.kind === 'ex')){ const pts = a.pts.map(P.xy);
@@ -53,7 +67,7 @@ window.V3 = (() => {
       const o = new THREE.Object3D(), Lmap = Object.fromEntries(R.areas.map(L => [L.a.id, L]));
       on.forEach((m, i) => { const L = Lmap[m.ai]; o.position.set(m.c[0], m.z, -m.c[1]); o.rotation.set(L.t, L.ang, 0, 'YXZ');
         o.scale.set(L.mw - 0.01, 1, L.ml - 0.01); o.updateMatrix(); inst.setMatrixAt(i, o.matrix); });
-      scene.add(inst);
+      scene.add(inst); modMesh = inst;
       // supports for ground / flat mounts
       const legs = on.filter(m => { const L = Lmap[m.ai]; return L.a.mount !== 'metal' && m.i === 0; });
       if (legs.length){ const lg = new THREE.InstancedMesh(new THREE.BoxGeometry(0.06, 1, 0.06), new THREE.MeshStandardMaterial({color:0x9097a0, metalness:0.5}), legs.length);
@@ -82,18 +96,18 @@ window.V3 = (() => {
         posts.forEach((p, i) => { o2.position.set(p[0], base + RS.guardH/2, -p[1]); o2.updateMatrix(); pm.setMatrixAt(i, o2.matrix); }); scene.add(pm); }
     }
     // ห้องอินเวอร์เตอร์ (ผังจาก room.js) วางนอกมุมตะวันตกเฉียงใต้ของพื้นที่แรก
-    roomC = null;
+    roomC = null; G = null;
     if (R.room && R.room.cat === 'res'){ const L = R.room, p0 = R.areas[0].poly.reduce((b, p) => (p[0]+p[1] < b[0]+b[1] ? p : b));
       // บ้านพักอาศัย: ผนัง (แนว x) อุปกรณ์ติดผนังหันออกทาง y = 0
-      const AW = Math.max(L.AW, L.W), AD = Math.max(L.AD, L.D), ox = p0[0] - 3 - AW, oy = p0[1] - 3 - AD, wy = AD;
+      const AW = Math.max(L.AW, L.W), AD = Math.max(L.AD, L.D), ox = 0, oy = 0, wy = AD; roomGroup(R, p0, AW, AD);
       const bx = (x, y, z, w, d, h, color, o = {}) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d),
           o.op ? new THREE.MeshStandardMaterial({color, transparent:true, opacity:o.op, roughness:0.8, side:THREE.DoubleSide, depthWrite:false}) : matOf(color, o.metal ?? 0.3));
-        m.position.set(ox + x + w/2, z + h/2, -(oy + y + d/2)); m.castShadow = !o.op; m.receiveShadow = true; scene.add(m); return m; };
+        m.position.set(ox + x + w/2, z + h/2, -(oy + y + d/2)); m.castShadow = !o.op; m.receiveShadow = true; G.add(m); return m; };
       const tag = (txt, x, y, z, w, bg) => { const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128; const g = cv.getContext('2d');
         g.fillStyle = bg; g.fillRect(0, 0, 256, 128); g.fillStyle = '#fff'; g.font = '700 60px Sarabun, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, 128, 68, 240);
         const t = new THREE.CanvasTexture(cv), lw = Math.min(w*0.9, 0.5); t.encoding = THREE.sRGBEncoding;
-        const pl = new THREE.Mesh(new THREE.PlaneGeometry(lw, lw/2), new THREE.MeshBasicMaterial({map:t})); pl.position.set(ox + x, z, -(oy + y) + 0.006); scene.add(pl);
-        const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:t, depthTest:false})); sp.scale.set(0.5, 0.25, 1); sp.renderOrder = 10; sp.position.set(ox + x, z + 0.55, -(oy + y)); scene.add(sp); };
+        const pl = new THREE.Mesh(new THREE.PlaneGeometry(lw, lw/2), new THREE.MeshBasicMaterial({map:t})); pl.position.set(ox + x, z, -(oy + y) + 0.006); G.add(pl);
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:t, depthTest:false})); sp.scale.set(0.5, 0.25, 1); sp.renderOrder = 10; sp.position.set(ox + x, z + 0.55, -(oy + y)); G.add(sp); };
       bx(0, 0, 0, AW, AD, 0.02, 0xc3cad3, {op:0.6});
       const wallH = Math.max(L.needH + 0.4, 2.6); bx(-0.3, wy, 0, AW + 0.6, 0.2, wallH, EQ.wall.c2);
       const oyE = AD - L.D;
@@ -105,13 +119,13 @@ window.V3 = (() => {
       if (ww.rx != null) bx(ww.rx, AD - ww.d, ww.z, WWs.w, ww.d, ww.rTop - ww.z, EQ.ww.c, {metal:0.5});
       if (L.type === 'out'){ const o = window.ROOM_SPEC.canopyOver, x1 = Math.max(-0.2, L.c.side - o), x2 = b.x + b.w + o, dd = Math.max(L.d, b.d) + o;
         bx(x1, wy - dd, L.top + L.c.top, x2 - x1, dd, 0.04, EQ.roof.c2, {metal:0.4}); }
-      roomC = {x:ox + AW/2, z:-(oy + AD/2), s:Math.max(AW, 3)};
+      roomC = roomFocus(R, AW/2, AD/2, Math.max(AW, 3));
     }
     else if (R.room){ const L = R.room, q = {...window.ROOM_SPEC, frameH:L.frameH, roofLo:L.roofLo, roofHi:L.roofHi}, p0 = R.areas[0].poly.reduce((b, p) => (p[0]+p[1] < b[0]+b[1] ? p : b));
-      const AW = Math.max(L.AW, L.W), AD = Math.max(L.AD, L.D), ox = p0[0] - 3 - AW, oy = p0[1] - 3 - AD, base = L.type === 'out' ? 0.1 : 0.02;
+      const AW = Math.max(L.AW, L.W), AD = Math.max(L.AD, L.D), ox = 0, oy = 0, base = L.type === 'out' ? 0.1 : 0.02; roomGroup(R, p0, AW, AD);
       const bx = (x, y, z, w, d, h, color, o = {}) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d),
           o.op ? new THREE.MeshStandardMaterial({color, transparent:true, opacity:o.op, roughness:0.8, side:THREE.DoubleSide, depthWrite:false}) : matOf(color, o.metal ?? 0.3));
-        m.position.set(ox + x + w/2, z + h/2, -(oy + y + d/2)); m.castShadow = !o.op; m.receiveShadow = true; scene.add(m); return m; };
+        m.position.set(ox + x + w/2, z + h/2, -(oy + y + d/2)); m.castShadow = !o.op; m.receiveShadow = true; G.add(m); return m; };
       if (AW > L.W + 0.05 || AD > L.D + 0.05) bx(0, 0, 0, AW, AD, 0.01, 0xc3cad3, {op:0.6});   // พื้นที่ว่างที่มี (สีเทา)
       if (L.type === 'out') bx(0, 0, 0, L.W, L.D, 0.1, 0xb9b4aa);
       else bx(0, 0, 0, L.W, L.D, 0.02, 0xd6d9de);
@@ -126,7 +140,7 @@ window.V3 = (() => {
       // หลังคาเพิงหมาแหงน (สูงด้าน x = 0 ลาดลงไปด้าน x = W)
       if (L.type === 'out'){ const o = q.roofOver, span = L.W + 2*o, drop = q.roofHi - q.roofLo, ang = Math.atan2(drop, span);
         const rf = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(span, drop), 0.04, L.D + 2*o), new THREE.MeshStandardMaterial({color:EQ.roof.c2, metalness:0.4, roughness:0.5, side:THREE.DoubleSide}));
-        rf.position.set(ox + L.W/2, (q.roofHi + q.roofLo)/2, -(oy + L.D/2)); rf.rotation.z = -ang; rf.castShadow = true; scene.add(rf);
+        rf.position.set(ox + L.W/2, (q.roofHi + q.roofLo)/2, -(oy + L.D/2)); rf.rotation.z = -ang; rf.castShadow = true; G.add(rf);
         const zAt = x => q.roofHi - drop*(x + o)/span, nx = Math.max(1, Math.ceil(L.W/q.roofPost));
         for (let i = 0; i <= nx; i++){ const x = L.W*i/nx; for (const y of [0, L.D]) bx(x - 0.05, y - 0.05, 0, 0.1, 0.1, zAt(x) - 0.02, EQ.roof.c, {metal:0.5}); } }
       // โครงเหล็กรางน้ำ: เสา + ราง 2 ชั้นต่อด้าน
@@ -141,16 +155,16 @@ window.V3 = (() => {
         g.fillStyle = bg; g.fillRect(0, 0, 256, 128); g.fillStyle = '#fff'; g.font = '700 64px Sarabun, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, 128, 68, 240);
         const t = new THREE.CanvasTexture(cv); t.encoding = THREE.sRGBEncoding;
         const lw = Math.min(w*0.9, h*1.6), pl = new THREE.Mesh(new THREE.PlaneGeometry(lw, lw/2), new THREE.MeshBasicMaterial({map:t}));
-        pl.position.set(ox + x, z, -(oy + y) + (back ? -0.006 : 0.006)); if (back) pl.rotation.y = Math.PI; scene.add(pl);
+        pl.position.set(ox + x, z, -(oy + y) + (back ? -0.006 : 0.006)); if (back) pl.rotation.y = Math.PI; G.add(pl);
         // ป้ายลอยหันเข้ากล้องเสมอ มองเห็นทะลุรั้ว/หลังคา
         if (!float) return;
         const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:t, depthTest:false})); sp.scale.set(0.56, 0.28, 1); sp.renderOrder = 10;
-        sp.position.set(ox + x, z + h*0.45 + 0.3, -(oy + y)); scene.add(sp); };
+        sp.position.set(ox + x, z + h*0.45 + 0.3, -(oy + y)); G.add(sp); };
       for (const v of L.P.inv){ bx(v.x, v.y, base + L.bottom, v.w, v.d, L.h, EQ.inv.c, {metal:0.2});
         const B_ = v.face === 'B'; tag('INV' + v.i, v.x + v.w/2, B_ ? v.y + v.d : v.y, base + L.bottom + L.h*0.55, v.w, L.h, B_, '#4c2ab3'); }
       for (const cb of L.P.cab){ bx(cb.x, cb.y, base + 1.2, cb.w, cb.d, cb.h, EQ[cb.k].c); tag(cb.k === 'logger' ? 'SL' : 'SV', cb.x + cb.w/2, cb.y, base + 1.2 + cb.h*0.6, cb.w, cb.h, false, EQ[cb.k].c, false); }
       const m = L.P.mdb; bx(m[0], m[1], base, m[2], m[3], L.mdb.h, EQ.mdb.c); tag('MDB', m[0] + m[2]/2, m[1], base + L.mdb.h*0.7, m[2], 0.5, false, '#2b323b');
-      roomC = {x:ox + L.W/2, z:-(oy + L.D/2), s:Math.max(L.W, L.D, 4)};
+      roomC = roomFocus(R, L.W/2, L.D/2, Math.max(L.W, L.D, 4));
     }
     else if (R.sys){ const L0 = R.areas[0], p0 = L0.poly.reduce((b, p) => (p[0]+p[1] < b[0]+b[1] ? p : b));
       const ig = new THREE.BoxGeometry(0.65, 0.9, 0.3), im = new THREE.MeshStandardMaterial({color:EQ.inv.c, roughness:0.45, metalness:0.2});
@@ -163,7 +177,11 @@ window.V3 = (() => {
     if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1]) + a[0]) c = !c; } return c; }
   function applySat(){ if (!ground) return; const m = ground.material; m.map = satOn ? satTex : null; m.color.set(satOn && satTex ? 0xffffff : 0x9aa7a0); m.needsUpdate = true; }
   function view(kind){ if (!box) return;
-    if (kind === 'room'){ if (!roomC) return; const s = roomC.s; ctl.target.set(roomC.x, 1, roomC.z); cam.position.set(roomC.x - s*0.9, s*0.9 + 2, roomC.z + s*1.3); cam.updateProjectionMatrix(); ctl.update(); return; }
+    if (kind === 'room'){ if (!roomC) return; const s = roomC.s, d = s*1.5 + (roomC.indoor ? 4 : 1.5), sx = -roomC.fz, sz = roomC.fx;   // มองจากด้านหน้า เฉียงเล็กน้อย
+      cutaway(true); ctl.target.set(roomC.x, 1.1, roomC.z);
+      cam.position.set(roomC.x + roomC.fx*d + sx*s*0.45, roomC.indoor ? s*0.7 + 3 : s*0.8 + 1.8, roomC.z + roomC.fz*d + sz*s*0.45);
+      cam.updateProjectionMatrix(); ctl.update(); return; }
+    cutaway(false);
     const cx = (box.x0+box.x1)/2, cz = -(box.y0+box.y1)/2, s = Math.max(box.x1-box.x0, box.y1-box.y0);
     ctl.target.set(cx, 0, cz);
     if (kind === 'top') cam.position.set(cx, s*1.15, cz + 0.01); else cam.position.set(cx + s*0.45, s*0.55, cz + s*0.75);

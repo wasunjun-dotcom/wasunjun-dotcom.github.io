@@ -14,7 +14,8 @@
 </head>
 <body data-tab="map">
 <header>
-  <h1>Solar estimated by Wasun.j<small id="pname">โครงการใหม่</small></h1>
+  <h1>Solar estimated by Wasun.j <span id="ver" class="ver"></span><small id="pname">โครงการใหม่</small></h1>
+  <button id="btnRefresh" class="hbtn hicon" title="โหลดแอปใหม่ (บันทึกโครงการก่อน)" aria-label="โหลดแอปใหม่">↻</button>
   <button id="btnProj" class="hbtn">โครงการ</button>
 </header>
 <nav id="tabs">
@@ -42,6 +43,7 @@
       <span class="idle">
         <button id="drawPv" class="b-pv">+ พื้นที่ติดตั้ง</button>
         <button id="drawEx" class="b-ex">+ สิ่งกีดขวาง</button>
+        <button id="pinBtn" class="b-pin" title="แตะแผนที่ตรงจุดวางอินเวอร์เตอร์">📍 จุดติดตั้ง INV</button>
         <button id="undoEdit" class="hide" title="ย้อนการแก้ไขจุดล่าสุด">↶ ย้อนกลับ</button>
         <a id="gearth" class="b-lnk" href="#" target="_blank" rel="noopener">เปิด Google Earth</a>
       </span>
