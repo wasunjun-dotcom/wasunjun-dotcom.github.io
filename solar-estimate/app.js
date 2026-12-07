@@ -137,10 +137,22 @@ function layoutOne(a, mod, exs, P, win){
   const mods = [], z0 = (+a.height||0) + M.lift;
   const push = (x, y, i, extra) => { const yb = y + i*(dy1+gap), loc = [[x,yb],[x+mw,yb],[x+mw,yb+dy1],[x,yb+dy1]].map(p => rot(p, ang));
     mods.push({ll:loc.map(P.ll), c:rot([x+mw/2, yb+dy1/2], ang), z:z0 + (i+0.5)*(ml*Math.sin(t)), i, ai:a.id, side:yr != null && yb >= yr ? 1 : 0, ...extra}); };
-  let shortN = 0;
-  if (blockMode) blocks.forEach((b, bi) => { if (b.short){ shortN += 2*b.k; return; }
-    const blk = a.id + ':' + bi;
-    for (let j = 0; j < b.k; j++) for (let col = 0; col < 2; col++) push(b.x + col*stepX, b.y + j*pitch, 0, {r:blk + ':' + j, col, blk, slen:2*b.k}); });
+  let shortN = 0, mergeN = 0;
+  if (blockMode){
+    const put = (list, blk) => { const tot = list.reduce((s, b) => s + 2*b.k, 0);
+      list.forEach((b, q) => { for (let j = 0; j < b.k; j++) for (let col = 0; col < 2; col++) push(b.x + col*stepX, b.y + j*pitch, 0, {r:blk + ':' + q + ':' + j, col, blk, slen:tot}); }); };
+    const sh = [];
+    blocks.forEach((b, bi) => { if (!b.short) put([b], a.id + ':' + bi); else if (b.k > 0) sh.push(b); });
+    // กลุ่มสั้น (ลึกไม่พอให้ได้ 1 สตริง เช่น พื้นที่แคบ/สามเหลี่ยม) → ต่อกลุ่มที่อยู่ติดกันในฝั่งเดียวกันของสันเป็นสตริงเดียว (เดินสายข้ามกลุ่ม) แทนการตัดทิ้ง
+    sh.sort((p, q) => ((yr != null && p.y >= yr) - (yr != null && q.y >= yr)) || p.y - q.y || p.x - q.x);
+    let acc = [], n = 0, g = 0;
+    const flush = () => { if (n >= win.smin){ put(acc, a.id + ':m' + (g++)); mergeN++; } else shortN += n; acc = []; n = 0; };
+    let side = null;
+    for (const b of sh){ const sd = yr != null && b.y >= yr;
+      if (acc.length && (sd !== side || n + 2*b.k > win.smax)) flush();
+      side = sd; acc.push(b); n += 2*b.k; }
+    if (acc.length) flush();
+  }
   else for (const cl of best) for (let i=0; i<n; i++) push(cl.x, cl.y, i, {r:cl.r, col:cl.c});
   const lon = Math.max(...edgesOf(poly).map(([p,q]) => Math.hypot(q[0]-p[0], q[1]-p[1])));
   // ผลของทิศโดยประมาณ (เอียงหันเหนือเสียมากสุด) — หลังคาจั่ว: แต่ละฝั่งหันคนละทิศ
@@ -168,7 +180,7 @@ function layoutOne(a, mod, exs, P, win){
     lposts:feat.life ? Math.ceil(segLen(feat.life)/window.ROOF_SPEC.lifePost) + 1 : 0, guard:feat.guard ? perim(poly) : 0,
     posts:feat.guard ? edgesOf(poly).reduce((s, [p, q]) => s + Math.ceil(Math.hypot(q[0]-p[0], q[1]-p[1])/window.ROOF_SPEC.guardPost), 0) : 0};
   return {a, ang, face:yr == null ? face : faceS, faceN:ridge === 'center' ? faceN : null, mw, ml, n, t, stepX, pitch, mods, cells:best.length, walks, spanX:x1-x0,
-    m2:shoelace(poly), per:perim(poly), lon, ff, poly, blockMode:!!blockMode, shortN, feat, ridge, yr};
+    m2:shoelace(poly), per:perim(poly), lon, ff, poly, blockMode:!!blockMode, shortN, mergeN, feat, ridge, yr};
 }
 
 /* ---------- inverter & string sizing ---------- */
@@ -283,6 +295,8 @@ function calc(){
     if (out.sys) out.sys.pick.forEach(i => keep[i].ms.forEach(m => m.on = true));
     used = out.sys ? out.sys.used : 0;
     const shortN = out.areas.reduce((s, L) => s + L.shortN, 0);
+    const mergeN = out.areas.reduce((s, L) => s + (L.mergeN || 0), 0);
+    if (mergeN) out.warn.push(`พื้นที่แคบ/ลึกไม่พอ: ต่อกลุ่มแผงสั้นที่อยู่ติดกันรวมเป็นสตริงเดียว ${mergeN} สตริง (เดินสายข้ามกลุ่ม) — ถ้ารูปพื้นที่ไม่ตรงหลังคาจริง ให้ขีดใหม่ตามมุมหลังคา`);
     if (shortN) out.warn.push(`ตัดกลุ่มแผงที่สั้นเกินไป ${shortN} แผง (สตริงสั้นกว่า ${win.smin} แผง → Vmp ตอนร้อนต่ำกว่า MPPT ของอินเวอร์เตอร์)`);
     if (out.sys && out.sys.kinds.length > out.sys.n*out.sys.iv.mppt) out.warn.push(`สตริงยาว ${out.sys.kinds.length} แบบ (${out.sys.kinds.join(', ')} แผง) มากกว่าจำนวน MPPT — สตริงที่ต่อขนานใน MPPT เดียวกันต้องยาวเท่ากัน ตรวจการจัดกลุ่มอีกครั้ง`);
   } else {
@@ -1120,7 +1134,7 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.4';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.5';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
 $('#btnRefresh').onclick = async () => {
@@ -1129,12 +1143,17 @@ $('#btnRefresh').onclick = async () => {
   try { localStorage.setItem(LS+'-last', S.id); } catch(e) {}
   if (!navigator.onLine){ toast('ไม่มีอินเทอร์เน็ต — บันทึกโครงการไว้ในเครื่องแล้ว · เปิดจากที่เก็บในเครื่อง'); setTimeout(() => location.reload(), 900); return; }
   toast('บันทึกโครงการแล้ว — กำลังโหลดเวอร์ชันล่าสุด…');
+  // กันค้าง: ทุกขั้นมีเวลาจำกัด และไม่ว่าเกิดอะไรขึ้น ภายใน 6 วินาทีต้องเปิดหน้าใหม่ (Safari บางรุ่นค้างที่ service worker)
+  let gone = false; const go = (ms = 1200) => { if (gone) return; gone = true; setTimeout(() => location.replace(location.pathname + '?r=' + Date.now()), ms); };
+  const hard = setTimeout(() => go(0), 6000), tmo = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))]);
   let latest = '';
-  try { const t = await (await fetch('sw.js?v=' + Date.now(), {cache:'no-store'})).text(); latest = (t.match(/pws-estimate-([\d.]+)/) || [])[1] || ''; } catch(e) {}
-  try { await Promise.all(APP_FILES.map(f => fetch(f, {cache:'reload'}).catch(() => {}))); } catch(e) {}   // ล้าง HTTP cache ของไฟล์แอป
-  try { if (navigator.serviceWorker){ const rg = await navigator.serviceWorker.getRegistration(); await rg?.update(); } } catch(e) {}
-  try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch(e) {}
+  try { const t = await tmo(fetch('sw.js?v=' + Date.now(), {cache:'no-store'}).then(r => r.text()), 3000); latest = ((t || '').match(/pws-estimate-([\d.]+)/) || [])[1] || ''; } catch(e) {}
+  try { await tmo(Promise.all(APP_FILES.map(f => fetch(f, {cache:'reload'}).catch(() => {}))), 3000); } catch(e) {}   // ล้าง HTTP cache ของไฟล์แอป
+  try { if (navigator.serviceWorker) await tmo(navigator.serviceWorker.getRegistration().then(rg => rg?.update()), 1500); } catch(e) {}
+  try { if (window.caches) await tmo(caches.keys().then(ks => Promise.all(ks.map(k => caches.delete(k)))), 1500); } catch(e) {}
+  clearTimeout(hard);
   if (latest && latest !== APP_VER) toast(`พบเวอร์ชันใหม่ v${latest} — กำลังเปิดใหม่…`);
-  setTimeout(() => location.replace(location.pathname + '?r=' + Date.now()), 700);
+  else if (latest) toast(`เป็นเวอร์ชันล่าสุดแล้ว (v${latest}) — โหลดหน้าใหม่…`);
+  go(latest ? 1400 : 700);
 };
 }
