@@ -461,7 +461,7 @@ function autoPin(o, inside){ const A = o.areas?.[0]; if (!A?.poly || !o.P) retur
   if (pip([m[0] + n[0]*0.3, m[1] + n[1]*0.3], pl)) n = [-n[0], -n[1]];   // ให้ n ชี้ออกนอกอาคาร
   const k = inside ? -1 : 1; return o.P.ll([m[0] + n[0]*k, m[1] + n[1]*k]); }
 function roomOut(o, rc){
-  const rmC = {...(rc || {}), cat:S.cat === 'res' ? 'res' : 'ci'};
+  const rmC = {...(rc || {}), cat:catOf(rc)};   // ประเภทแยกตามอาคารได้ (rc.cat) ไม่ตั้ง = ตามโครงการ (S.cat)
   o.room = o.sys && window.ROOM ? ROOM.layout(o.sys, rmC) : null;
   o.roomA = o.room ? ROOM.assess(o.room, o.sys, rmC) : null;
   o.place = placeRoom(o, rc);
@@ -1004,7 +1004,7 @@ const num = (p, v, lab, step='any', extra='') => `<label class="f">${lab}<input 
 const sel = (p, v, lab, opts) => `<label class="f">${lab}<select data-p="${p}">${opts.map(([k, t]) => `<option value="${esc(k)}" ${String(k) === String(v) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
 function renderForms(){
   $('#pname').textContent = S.name + (S.customer ? ' · ' + S.customer : '');
-  $('#catSel').innerHTML = `<b class="cat-h">ประเภทโครงการ</b>${catHtml()}`;
+  $('#catSel').innerHTML = `<b class="cat-h">ประเภทโครงการ${isSplit() ? ' (ทุกอาคาร · แยกรายอาคารได้ที่แท็บ 4)' : ''}</b>${catHtml()}`;
   const L = id => R?.areas.find(x => x.a.id === id);
   $('#areas').innerHTML = S.areas.length ? S.areas.map(a => {
     const lay = L(a.id), cls = `card area ${a.kind === 'ex' ? 'ex' : ''} ${a.id === selId ? 'sel' : ''}`;
@@ -1130,15 +1130,18 @@ const mm = v => Math.round(v*1000);
 const CAT_ICON = {
   res:`<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 23L24 8l18 15" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/><path d="M11 20v20h26V20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round"/><rect x="20" y="28" width="8" height="12" fill="currentColor"/><path d="M14 17l9-7 9 7" fill="#f6b73c" stroke="#b7791f" stroke-width="1.2"/></svg>`,
   ci:`<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M5 41V22l10 6v-6l10 6v-6l10 6V9h8v32z" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round"/><path d="M11 34h4M20 34h4M29 34h4" stroke="currentColor" stroke-width="3"/><path d="M35 9l4-4h4l-4 4" fill="#f6b73c" stroke="#b7791f" stroke-width="1.2"/></svg>`};
-function catHtml(){ const c = S.cat;
-  return `<div class="cat" role="group" aria-label="ประเภทโครงการ">
+const catOf = rc => (rc?.cat || S.cat) === 'res' ? 'res' : 'ci';
+function catHtml(rc){ const c = rc ? catOf(rc) : S.cat;
+  return `${rc ? '<p class="note" style="margin:0 0 4px">ประเภทของ<b>อาคารนี้</b> (แต่ละอาคารเลือกได้ไม่เหมือนกัน)</p>' : ''}<div class="cat" role="group" aria-label="ประเภทโครงการ"${rc ? ' data-catb="1"' : ''}>
     <button data-cat="res" class="${c === 'res' ? 'on' : ''}" aria-pressed="${c === 'res'}">${CAT_ICON.res}<b>บ้านพักอาศัย</b><small>Residential · อินเวอร์เตอร์ + ตู้โซลาร์ติดผนัง</small></button>
     <button data-cat="ci" class="${c === 'ci' ? 'on' : ''}" aria-pressed="${c === 'ci'}">${CAT_ICON.ci}<b>โรงงาน / อาคาร</b><small>C&amp;I · ห้องอินเวอร์เตอร์ MDB + SmartLogger</small></button></div>
     ${c ? '' : '<p class="note catask">เลือกประเภทโครงการก่อน — ใช้กำหนดรูปแบบการวางอินเวอร์เตอร์ (ตอนนี้คิดแบบโรงงาน)</p>'}`; }
 function askCat(){ openDlg(`<h3 style="margin-top:0">โครงการนี้เป็นประเภทไหน?</h3>${catHtml()}<p class="note">เปลี่ยนภายหลังได้ที่แท็บ 2 หรือแท็บ 4</p>`); }
 document.addEventListener('click', e => { const b = e.target.closest('[data-cat]'); if (!b) return;
-  S.cat = b.dataset.cat; b.closest('dialog')?.close(); compute(); renderForms(); renderRoom();
-  toast(S.cat === 'res' ? 'บ้านพักอาศัย — อินเวอร์เตอร์ + ตู้โซลาร์ติดผนัง' : 'โรงงาน/อาคาร — ห้องอินเวอร์เตอร์'); });
+  const v = b.dataset.cat, per = b.closest('[data-catb]') && R?.groups;
+  if (per){ curRC().cat = v; S.cat ||= v; } else { S.cat = v; for (const k in S.rooms || {}) delete S.rooms[k].cat; }   // แท็บ 2 = ทุกอาคาร   // แท็บ 4 แยกอาคาร = ตั้งเฉพาะอาคารที่เลือก
+  b.closest('dialog')?.close(); compute(); renderForms(); renderRoom();
+  toast((per ? 'อาคารนี้: ' : '') + (v === 'res' ? 'บ้านพักอาศัย — อินเวอร์เตอร์ + ตู้โซลาร์ติดผนัง' : 'โรงงาน/อาคาร — ห้องอินเวอร์เตอร์')); });
 const isRes = () => S.cat === 'res';
 function roomInfoRes(L){
   const c = L.c, rq = L.req;
@@ -1205,12 +1208,12 @@ document.addEventListener('click', async e => { const b = e.target.closest('[dat
 });
 async function renderRoom(){
   const L = R?.room, rm = curRC(), ph = await loadPhotos();
-  const ty = rm.type === 'in' ? 'in' : 'out', res = isRes(), gs = R?.groups, gi = gs ? gs.findIndex(g => g.a.id === roomSel) : -1;
+  const ty = rm.type === 'in' ? 'in' : 'out', gs = R?.groups, res = catOf(gs ? rm : null) === 'res', gi = gs ? gs.findIndex(g => g.a.id === roomSel) : -1;
   $('#roomTitle').textContent = (res ? 'จุดติดตั้งอินเวอร์เตอร์ (บ้านพักอาศัย)' : 'ห้องอินเวอร์เตอร์') + (gs ? ` INV${gi + 1} — ${gs[gi]?.a.name || ''}` : '');
-  const bsel = gs ? `<div class="rbld"><span>ห้อง INV แยกตามอาคาร:</span>${gs.map((g, i) => `<button data-rsel="${esc(g.a.id)}" class="bchip${i === gi ? ' on' : ''}">INV${i + 1} ${esc(g.a.name)}<small>${g.sys ? esc(g.sys.iv.name) + ' × ' + g.sys.n : 'ไม่มีเครื่อง'} · ${RC(g.a.id).type === 'in' ? 'ในอาคาร' : 'นอกอาคาร'}</small></button>`).join('')}</div>` : '';
+  const bsel = gs ? `<div class="rbld"><span>ห้อง INV แยกตามอาคาร:</span>${gs.map((g, i) => `<button data-rsel="${esc(g.a.id)}" class="bchip${i === gi ? ' on' : ''}">INV${i + 1} ${esc(g.a.name)}<small>${g.sys ? esc(g.sys.iv.name) + ' × ' + g.sys.n : 'ไม่มีเครื่อง'} · ${catOf(RC(g.a.id)) === 'res' ? 'บ้านพัก' : 'โรงงาน'} · ${RC(g.a.id).type === 'in' ? 'ในอาคาร' : 'นอกอาคาร'}</small></button>`).join('')}</div>` : '';
   const nt = $('#roomNote'); nt.dataset.ci ??= nt.innerHTML;
   nt.innerHTML = res ? 'บ้านพักอาศัย: อินเวอร์เตอร์ติดผนัง + ตู้โซลาร์วางข้างกัน (ไม่มีห้อง/รั้ว/MDB/SmartLogger) ระยะว่างรอบเครื่องตาม Installation manual ถ้าจุดติดตั้งไกลจากตู้เมนบ้านให้เลือก "ไกล" เพื่อเพิ่มกล่องเบรกเกอร์ที่ตู้เมน ภาพ 3D ดูได้ในแท็บ 3 (ปุ่ม "ห้อง INV")' : nt.dataset.ci;
-  $('#roomHead').innerHTML = `${catHtml()}${bsel}<div class="seg" role="group" aria-label="ตำแหน่งติดตั้งอินเวอร์เตอร์">
+  $('#roomHead').innerHTML = `${bsel}${catHtml(gs ? rm : null)}<div class="seg" role="group" aria-label="ตำแหน่งติดตั้งอินเวอร์เตอร์">
       <button data-rtype="out" class="${ty === 'out' ? 'on' : ''}" aria-pressed="${ty === 'out'}"><b>Outdoor · ${res ? 'ผนังนอกบ้าน' : 'นอกอาคาร'}</b><small>${res ? 'ใต้ชายคา / ทำกันสาด' : 'รั้วเชนลิงก์ + หลังคาเมทัลชีท (เพิง / โค้ง)'}</small></button>
       <button data-rtype="in" class="${ty === 'in' ? 'on' : ''}" aria-pressed="${ty === 'in'}"><b>Indoor · ${res ? 'ในบ้าน / โรงรถ' : 'ในอาคาร'}</b><small>${res ? 'ผนังในร่ม อากาศถ่ายเทได้' : 'รั้วเชนลิงก์มีประตู ไม่มีหลังคา'}</small></button></div>
     <div class="grid">
@@ -1469,7 +1472,7 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.8.5';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.8.6';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
 const reloadApp = async () => {
