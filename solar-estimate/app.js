@@ -707,10 +707,12 @@ function makeBoq(o, part){
 }
 
 /* ---------- map ---------- */
-const map = L.map('map', {preferCanvas:true, maxZoom:21, zoomControl:true}).setView(S.center, S.zoom);
+// ซูมได้ถึง 23 (ภาพจริงสูงสุดระดับ 19 แล้วขยายต่อ) — ภาพไม่คมขึ้น แต่แตะ/ลากจุดได้ละเอียดระดับ ~5 ซม.
+const MAP_MAX = 23;
+const map = L.map('map', {preferCanvas:true, maxZoom:MAP_MAX, zoomControl:true, zoomSnap:0.5}).setView(S.center, Math.min(S.zoom, MAP_MAX));
 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-  {maxNativeZoom:19, maxZoom:21, attribution:'Imagery © Esri, Maxar, Earthstar Geographics'}).addTo(map);
-const labels = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {maxNativeZoom:19, maxZoom:21});
+  {maxNativeZoom:19, maxZoom:MAP_MAX, attribution:'Imagery © Esri, Maxar, Earthstar Geographics'}).addTo(map);
+const labels = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {maxNativeZoom:19, maxZoom:MAP_MAX});
 L.control.layers(null, {'ชื่อสถานที่':labels}, {position:'topright'}).addTo(map);
 L.control.scale({imperial:false, maxWidth:160}).addTo(map);
 const mapRO = new ResizeObserver(() => map.invalidateSize()); mapRO.observe(document.getElementById('map'));
@@ -1467,7 +1469,7 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.8.4';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.8.5';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
 const reloadApp = async () => {
