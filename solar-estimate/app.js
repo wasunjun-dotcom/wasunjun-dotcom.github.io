@@ -77,11 +77,14 @@ function stringWindow(mod){
 // วางแผงทั้งแนวตั้งและแนวนอน แล้วใช้แบบที่เลือก (A = อัตโนมัติ เลือกแบบที่วางได้มากกว่า)
 function layoutArea(a, mod, exs, P, win){
   const M = MOUNT[a.mount] || MOUNT.metal, o = a.orient || M.orient;
-  const run = x => layoutOne({...a, orient:x}, mod, exs, P, win);
-  const lp = run('P'), ll = run('L');
-  const use = o === 'L' ? ll : o === 'P' ? lp : (ll.mods.length > lp.mods.length ? ll : lp);
-  use.a = a; use.orient = use === ll ? 'L' : 'P'; use.alt = {P:lp.mods.length, L:ll.mods.length};
-  return use;
+  const run = (x, g) => layoutOne({...a, orient:x, ...(g ? {group:g} : {})}, mod, exs, P, win);
+  const pick = g => { const lp = run('P', g), ll = run('L', g);
+    const use = o === 'L' ? ll : o === 'P' ? lp : (ll.mods.length > lp.mods.length ? ll : lp);
+    use.orient = use === ll ? 'L' : 'P'; use.alt = {P:lp.mods.length, L:ll.mods.length}; return use; };
+  let use = pick();
+  // หลังคาแคบ/ตื้น: กลุ่มละ 1 สตริงสั้นเกินจนถูกตัด → ลองวางเต็มพื้นที่ (ต่อสตริงข้ามแถว) ถ้าได้แผงมากกว่าใช้แบบนั้นแทน
+  if (use.blockMode && use.shortN > 0){ const g = pick('grid'); if (g.mods.length > use.mods.length){ g.autoGrid = use.mods.length; use = g; } }
+  use.a = a; return use;
 }
 function layoutOne(a, mod, exs, P, win){
   const M = MOUNT[a.mount] || MOUNT.metal;
@@ -146,12 +149,18 @@ function layoutOne(a, mod, exs, P, win){
   } else {
     const cells = (x1-x0)/stepX * (y1-y0)/pitch, steps = cells > 30000 ? 1 : cells > 6000 ? 2 : 4;
     const sxs = a._ph != null ? [x0 + md(a._ph - x0, stepX)] : Array.from({length:steps}, (_, ox) => x0 + ox*stepX/steps);
-    for (let oy=0; oy<steps; oy++) for (const sx of sxs){
-      const out = []; let y = y0 + oy*pitch/steps, r = 0, w = 0;
-      while (y + depth <= y1){ for (let x = sx, c = 0; x + mw <= x1; x += stepX, c++) if (fitsR(x, y)) out.push({x, y, r, c});
-        r++; y += pitch; if (walk && r % walk === 0){ y += walkW; w++; } }
-      if (out.length > best.length){ best = out; walks = w; }
-    }
+    // วางทีละช่วง (หลังคาจั่ว = ฝั่งละช่วง แยกที่สัน) · จุดเริ่มแถว: ระยะเลื่อนหยาบ + แถวแรกที่วางได้จริง (ไล่ทีละ 5 ซม.) — หลังคาแคบช่องว่างอาจเหลือแค่ไม่กี่ซม.
+    const band = (ya, yb, r0) => { let bb = [], bw_ = 0, yf = null;
+      for (let y = ya; y + depth <= yb + 1e-6 && yf == null; y += 0.05) for (const sx of sxs){ let hit = false; for (let x = sx; x + mw <= x1; x += stepX) if (fitsR(x, y)){ hit = true; break; } if (hit){ yf = y; break; } }
+      const oys = Array.from({length:steps}, (_, oy) => ya + oy*pitch/steps); if (yf != null) oys.push(yf);
+      for (const ys of oys) for (const sx of sxs){
+        const out = []; let y = ys, r = r0, w = 0;
+        while (y + depth <= yb + 1e-6){ for (let x = sx, c = 0; x + mw <= x1; x += stepX, c++) if (fitsR(x, y)) out.push({x, y, r, c});
+          r++; y += pitch; if (walk && (r - r0) % walk === 0){ y += walkW; w++; } }
+        if (out.length > bb.length){ bb = out; bw_ = w; } }
+      return [bb, bw_]; };
+    if (yr != null && yr > y0 + 0.01 && yr < y1 - 0.01){ const [b0, w0] = band(y0, yr, 0), [b1, w1] = band(yr, y1, 1000); best = [...b0, ...b1]; walks = w0 + w1; }
+    else [best, walks] = band(y0, y1, 0);
   }
   // แผงทีละแผง (โต๊ะ n แถว)
   const mods = [], z0 = (+a.height||0) + M.lift;
@@ -433,6 +442,7 @@ function sizeOut(o, lim){
   }
   o.mods = mods; o.N = used; o.kwp = used*mod.wp/1000;
   o.kwh = o.areas.reduce((s, L) => s + L.mods.filter(m => m.on).length*mod.wp/1000*c.yield*L.ff, 0);
+  for (const L of o.areas) if (L.autoGrid != null) o.warn.push(`${o.areas.length > 1 ? L.a.name + ': ' : ''}หลังคาแคบ — จัด "กลุ่มละ 1 สตริง" ได้แผงไม่พอสตริงขั้นต่ำ (${L.autoGrid} แผง) จึงวางเต็มพื้นที่แทน ได้ ${L.mods.length} แผง (สตริงเดินข้ามแถว/ข้ามฝั่งสัน)`);
   for (const L of o.areas) if (L.a.mount !== 'ground' && ao(L.a, 'guard') === '0' && L.mods.some(m => m.on)) o.warn.push(`${o.areas.length > 1 ? L.a.name + ': ' : ''}ไม่มีราวกันตกรอบขอบ — งานบนหลังคาต้องใช้ไลฟ์ไลน์ + เข็มขัดนิรภัยตลอดเวลา`);
   if (o.areas.length && !mods.length) o.warn.push('วางแผงไม่ได้เลย — พื้นที่เล็กเกินไปหรือระยะร่นมากเกินไป');
   if (mods.length && !o.sys) o.warn.push('หาอินเวอร์เตอร์ที่เหมาะสมไม่ได้ — จำนวนแผงน้อยกว่าสตริงขั้นต่ำ หรือลองเปลี่ยนยี่ห้อ/ระบบเฟส');
@@ -1457,7 +1467,7 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.8.3';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.8.4';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
 const reloadApp = async () => {
