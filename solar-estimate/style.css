@@ -91,6 +91,15 @@ body.aim #cross{display:block}body.drawing #mapLegend{display:none}
 .selbar.hide{display:none}
 .selbar .sbn{font-size:14px;margin-right:2px;white-space:nowrap}
 .selbar button{padding:6px 10px}
+.selbar .seg2{display:inline-flex;border:1.5px solid var(--navy);border-radius:10px;overflow:hidden}
+.selbar .seg2 button{border:0;border-radius:0;background:#fff}
+.selbar .seg2 button.on{background:var(--navy);color:#fff}
+.selbar .kw{display:inline-flex;align-items:center;gap:4px;font-weight:700;font-size:14px}
+.selbar .kw input{width:74px;padding:6px;font-size:15px;font-weight:700}
+.selbar .kw small{font-weight:400;color:#64748b}
+.anc{display:flex;flex-direction:column;align-items:center}
+.anc span{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#e8a317;color:#fff;font-size:22px;border:3px solid #fff;box-shadow:0 2px 6px #0007;cursor:move}
+.anc b{margin-top:2px;white-space:nowrap;font-size:11px;background:#000a;color:#fff;padding:1px 6px;border-radius:6px}
 .selbar [data-sb=paste].on{background:var(--navy);color:#fff;border-color:var(--navy)}
 .rfx{display:grid;gap:10px;margin:12px 0}.rfx button{text-align:left;padding:12px 14px;font-size:16px}.rfx small{display:block;color:#64748b;font-size:13px;margin-top:2px}
 body.picking .b-pin{background:#6d4ae0;color:#fff;box-shadow:0 0 0 3px #6d4ae055}

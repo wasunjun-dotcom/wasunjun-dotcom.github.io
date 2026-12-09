@@ -387,7 +387,7 @@ function calc(){
   const P = projOf(all); out.P = P;
   const exs = ex.map(a => ({pts:a.pts.map(P.xy), cl:Math.max(+a.clr || 0.3, 0.001)}));
   const win = stringWindow(mod); out.win = win;
-  for (const a of pv) out.areas.push(layoutArea(a, mod, exs, P, win));
+  for (const a of pv) out.areas.push(sizeArea(layoutArea(a, mod, exs, P, win), mod, P));
   // อาคาร 2 หลังขึ้นไป + "แยกตามอาคาร": แต่ละอาคารออกแบบสตริง/อินเวอร์เตอร์/ห้อง INV ของตัวเอง แล้วรวมผลทั้งโครงการ
   if (isSplit() && out.areas.length > 1){
     if (S.room?.pin){ const id = bldAt(S.room.pin, out); if (id){ Object.assign(RC(id), {pin:S.room.pin, rot:S.room.rot}); } delete S.room.pin; delete S.room.rot; }   // ย้ายหมุดเดิมไปอาคารที่ใกล้ที่สุด
@@ -411,6 +411,21 @@ function calc(){
   out.boq = makeBoq(out);
   return out;
 }
+// อาคาร "กำหนดขนาด": เก็บเฉพาะแผงที่ใกล้จุดยึด (a.anc ลากย้ายบนแผนที่ได้) ให้ได้ตาม kWp ที่ตั้ง
+// แบบกลุ่มสตริง = เก็บทั้งกลุ่ม (สตริงไม่ขาด) · แบบเต็มพื้นที่ = เก็บรายแผง · แผงที่เหลือแสดงเป็นกรอบจาง (พื้นที่ว่างที่ย้ายไปได้)
+function sizeArea(L, mod, P){ const a = L.a;
+  if (a.fill !== 'size' || !(+a.kwp > 0) || !L.mods.length) return L;
+  const n = Math.max(1, Math.floor(+a.kwp*1000/mod.wp)), ms = L.mods;
+  const cx = ms.reduce((s, m) => s + m.c[0], 0)/ms.length, cy = ms.reduce((s, m) => s + m.c[1], 0)/ms.length;
+  const A = a.anc ? P.xy(a.anc) : [cx, cy];
+  L.anc = P.ll(A); L.cap0 = ms.length;
+  if (n >= ms.length){ L.sizeShort = n; return L; }
+  const units = {}; ms.forEach((m, i) => (units[m.blk || '#' + i] ??= []).push(m));
+  const us = Object.values(units).map(u => ({u, d:Math.hypot(u.reduce((s, m) => s + m.c[0], 0)/u.length - A[0], u.reduce((s, m) => s + m.c[1], 0)/u.length - A[1])})).sort((p, q) => p.d - q.d);
+  const keep = new Set(); let room = n;
+  let dl = 0;   // ไม่หยิบกลุ่มที่อยู่ไกลจากกองหลักมาเติม (แผงกระจัดกระจาย) — เติมได้เฉพาะกลุ่มที่ไม่ไกลเกิน 1.5 เท่าของกลุ่มล่าสุด
+  for (const x of us){ if (dl && x.d > dl*1.5 + 3) break; if (x.u.length <= room){ x.u.forEach(m => keep.add(m)); room -= x.u.length; dl = x.d; } if (!room) break; }
+  L.spare = ms.filter(m => !keep.has(m)); L.mods = ms.filter(m => keep.has(m)); return L; }
 // จัดสตริง + เลือกอินเวอร์เตอร์ ของพื้นที่ใน o.areas (ทั้งโครงการ หรือ อาคารเดียว)
 function sizeOut(o, lim){
   const mod = o.mod, c = S.cfg, win = o.win;
@@ -945,7 +960,10 @@ function renderChips(){ const el = $('#bldChips'); if (!el) return; const pv = S
 let clip = null, pasting = false;
 function renderSelBar(){ const el = $('#selBar'); if (!el) return; const a = S.areas.find(x => x.id === selId);
   const ic = a ? (a.kind === 'ex' ? (OBS[a.ot]?.icon || '⬛') : '🏢') : '';
-  el.innerHTML = (a ? `<b class="sbn">${ic} ${esc(a.name)}</b><button data-sb="zoom">🔍 ดู</button><button data-sb="copy">⧉ คัดลอก</button><button data-sb="set">⚙ ตั้งค่า</button><button data-sb="del" class="b-del">🗑 ลบ</button>` : '')
+  const sz = a?.kind === 'pv' && a.fill === 'size', Lr = a && R?.areas?.find(x => x.a.id === a.id);
+  const fillUi = a?.kind === 'pv' ? `<span class="seg2"><button data-sb="full" class="${sz ? '' : 'on'}">▦ เต็มพื้นที่</button><button data-sb="size" class="${sz ? 'on' : ''}">◧ กำหนดขนาด</button></span>`
+    + (sz ? `<label class="kw"><input type="number" inputmode="decimal" min="0.5" step="0.5" data-p="area.${esc(a.id)}.kwp" value="${esc(a.kwp)}"> kWp${Lr?.cap0 ? `<small> / เต็มได้ ${fmt(Lr.cap0*R.mod.wp/1000, 1)}</small>` : ''}</label>` : '') : '';
+  el.innerHTML = (a ? `<b class="sbn">${ic} ${esc(a.name)}</b>${fillUi}<button data-sb="zoom">🔍 ดู</button><button data-sb="copy">⧉ คัดลอก</button><button data-sb="set">⚙ ตั้งค่า</button><button data-sb="del" class="b-del">🗑 ลบ</button>` : '')
     + (clip ? `<button data-sb="paste" class="${pasting ? 'b-ok on' : 'b-ok'}">${pasting ? '✓ หยุดวาง' : `📋 วาง ${esc(clip.name)}`}</button>` : '');
   el.classList.toggle('hide', !a && !clip); }
 function pasteAt(ll){ if (!clip) return;
@@ -961,6 +979,10 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-sb]'
   if (act === 'paste'){ if (pasting) return stopPaste(); if (drawing || picking) return;
     pasting = true; document.body.classList.add('picking'); $('#hint').textContent = `แตะแผนที่ตรงจุดที่จะวาง ${clip.name} (วางได้หลายจุด) · กด "หยุดวาง" เมื่อเสร็จ`; $('#hint').classList.remove('hide'); drawAreas(); return; }
   if (!a) return;
+  if (act === 'full' || act === 'size'){ a.fill = act;
+    if (act === 'size' && !(+a.kwp > 0)){ const Lr = R?.areas?.find(x => x.a.id === a.id), full = (Lr?.cap0 || Lr?.mods.length || 0)*(R?.mod?.wp || 600)/1000; a.kwp = Math.max(1, Math.round(full/2)); }
+    if (act === 'size') delete a.anc;   // เริ่มกองกลางหลังคา แล้วค่อยลากย้าย
+    compute(); renderForms(); toast(act === 'size' ? `กำหนดขนาด ${fmt(a.kwp, 1)} kWp — แก้ตัวเลขได้ แล้วลากปุ่ม ✥ บนแผนที่เพื่อย้ายกลุ่มแผง` : 'วางแผงเต็มพื้นที่'); return; }
   if (act === 'zoom') map.fitBounds(L.polygon(a.pts).getBounds(), {padding:[40,40], maxZoom:a.kind === 'ex' ? 22 : 20});
   if (act === 'copy'){ clip = JSON.parse(JSON.stringify(a)); renderSelBar(); toast(`คัดลอก ${a.name} แล้ว — กด "📋 วาง" แล้วแตะแผนที่ตรงจุดใหม่`); }
   if (act === 'set'){ setTab('design'); setTimeout(() => document.querySelector(`#areas [data-id="${CSS.escape(a.id)}"]`)?.closest('.card')?.scrollIntoView({behavior:'smooth', block:'start'}), 80); }
@@ -991,7 +1013,12 @@ const FEAT_STYLE = {guard:[EQ.guard.c, 2.5, '2 5'], walk:[EQ.walk.c2, 6, null], 
 const featList = Lr => ['guard','walk','tray','life','pipe'].filter(k => Lr.feat[k]).map(k => ({k, pts:Lr.feat[k], closed:k === 'guard', st:FEAT_STYLE[k]}));
 function drawMods(){
   gMods.clearLayers(); if (!R) return;
+  for (const Lr of R.areas) for (const m of Lr.spare || []) L.polygon(m.ll, {interactive:false, weight:0.6, color:'#ffffff', opacity:0.45, dashArray:'2 3', fill:false}).addTo(gMods);
   for (const m of R.mods) L.polygon(m.ll, {interactive:false, weight:0.6, color:m.on ? '#cfe3ff' : '#999', fillColor:m.on ? EQ.pv.c : '#777', fillOpacity:m.on ? 0.85 : 0.35}).addTo(gMods);
+  // จุดยึดกลุ่มแผง (อาคารกำหนดขนาด): ลากไปวางตรงไหน แผงย้ายไปกองรอบจุดนั้น
+  for (const Lr of R.areas) if (Lr.anc && !drawing){ const a = Lr.a;
+    L.marker(Lr.anc, {draggable:true, zIndexOffset:900, title:'ลากเพื่อย้ายกลุ่มแผงของ ' + a.name, icon:L.divIcon({className:'anc', html:'<span>✥</span><b>ลากย้ายแผง</b>', iconSize:[34,34], iconAnchor:[17,17]})})
+      .on('dragend', e => { const q = e.target.getLatLng(); a.anc = [q.lat, q.lng]; selId = a.id; compute(); renderForms(); }).addTo(gMods); }
   // ปั้นหยา: วาดสัน + ตะเข้ (เส้นแบ่งระนาบ) ที่ระบบหาให้
   for (const Lr of R.areas) if (Lr.hip) for (const F of Lr.hip.faces) L.polygon(F.map(R.P.ll), {interactive:false, color:RIDGE_C, weight:1.5, dashArray:'6 5', fill:false, opacity:0.9}).addTo(gMods);
   for (const Lr of R.areas) for (const f of featList(Lr)){ const ll = f.pts.map(R.P.ll), o = {interactive:false, color:f.st[0], weight:f.st[1], dashArray:f.st[2], opacity:0.95};
@@ -1058,6 +1085,8 @@ function renderForms(){
       ${sel(`area.${a.id}.mount`, a.mount, 'รูปแบบติดตั้ง', Object.entries(MOUNT).map(([k, m]) => [k, m.name]))}
       <div class="full orient">${sel(`area.${a.id}.orient`, a.orient, 'วางแผงแนวไหน', [['P',`แนวตั้ง (Portrait) — ด้านยาวตามแนวลาด${lay ? ` · ${lay.alt.P} แผง` : ''}`],['L',`แนวนอน (Landscape) — ด้านยาวตามแนวสัน${lay ? ` · ${lay.alt.L} แผง` : ''}`],['A',`อัตโนมัติ — เลือกแบบที่ได้แผงมากกว่า${lay && a.orient === 'A' ? ` (ใช้${lay.orient === 'L' ? 'แนวนอน' : 'แนวตั้ง'})` : ''}`]])}</div>
       ${num(`area.${a.id}.tilt`, a.tilt, a.mount === 'metal' ? (rg === 'center' || rg === 'line' ? 'ความชันหลังคาจั่ว (° ทั้ง 2 ฝั่งสัน)' : rg === 'hip' ? 'ความชันหลังคาปั้นหยา (° ทั้ง 4 ฝั่ง)' : rg === 'top' ? 'ความชันหลังคาเพิง (°)' : 'ความชันหลังคา (°)') : 'มุมเอียงแผง (°)', '1')}
+      ${sel(`area.${a.id}.fill`, a.fill === 'size' ? 'size' : 'full', 'ขนาดระบบบนอาคารนี้', [['full',`เต็มพื้นที่${lay ? ` · ${lay.cap0 || lay.mods.length} แผง` : ''}`],['size','กำหนดขนาด (kWp) — ลากปุ่ม ✥ ในแท็บ 1 เพื่อย้ายกลุ่มแผง']])}
+      ${a.fill === 'size' ? num(`area.${a.id}.kwp`, a.kwp || 0, `ขนาดที่ต้องการ (kWp)${lay?.sizeShort ? ' — เกินพื้นที่ วางได้เต็มที่ ' + fmt((lay.cap0 || 0)*getMod().wp/1000, 1) + ' kWp' : ''}`, '0.5', 'min="0"') : ''}
       ${g ? '' : sel(`area.${a.id}.group`, ao(a, 'group'), 'การจัดกลุ่มแผง', [['string','กลุ่มละ 1 สตริง (คู่ 2 แถว จากสันลงชายคา)'],['grid','วางเต็มพื้นที่']])}
       ${grp ? num(`area.${a.id}.sgap`, ao(a, 'sgap'), 'ระยะห่างระหว่างกลุ่มสตริง (ม.)', '0.1', 'min="0"') : ''}
       ${g ? num(`area.${a.id}.rows`, a.rows, 'แผงซ้อนต่อโต๊ะ', '1', 'min="1" max="4"') : grp ? '' : num(`area.${a.id}.walk`, a.walk, 'ทางเดินทุก ๆ (แถว, 0=ไม่มี)', '1', 'min="0"')}
@@ -1141,7 +1170,9 @@ document.addEventListener('change', e => {
       if (T.draw === 'pt' && !a.ctr){ const P = projOf(a.pts), xy = a.pts.map(P.xy); a.ctr = P.ll([xy.reduce((s, p) => s + p[0], 0)/xy.length, xy.reduce((s, p) => s + p[1], 0)/xy.length]); }
       if (T.draw === 'pt'){ a.w = T.w; if (T.l) a.l = T.l; else delete a.l; }
       if (T.draw === 'poly') delete a.ctr; }
-    structural = ['mount','face','group','ridge','orient','ot'].includes(k2); }
+    if (k2 === 'fill' && v === 'size'){ delete a.anc; if (!(+a.kwp > 0)){ const Lr = R?.areas?.find(x => x.a.id === a.id); a.kwp = Math.max(1, Math.round((Lr?.cap0 || Lr?.mods.length || 0)*getMod().wp/2000)); } }
+    if (k2 === 'kwp') a.kwp = Math.max(0, v);
+    structural = ['mount','face','group','ridge','orient','ot','fill'].includes(k2); }
   else if (root === 'proj'){ S[k1] = v; structural = true; }
   else if (root === 'room'){ curRC()[k1] = el.type === 'number' ? Math.max(0, v) : v; }
   compute(); if (structural) renderForms(); else renderResults();
@@ -1507,7 +1538,7 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.8.8';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.8.9';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
 const reloadApp = async () => {
