@@ -710,8 +710,19 @@ function makeBoq(o, part){
 // ซูมได้ถึง 23 (ภาพจริงสูงสุดระดับ 19 แล้วขยายต่อ) — ภาพไม่คมขึ้น แต่แตะ/ลากจุดได้ละเอียดระดับ ~5 ซม.
 const MAP_MAX = 23;
 const map = L.map('map', {preferCanvas:true, maxZoom:MAP_MAX, zoomControl:true, zoomSnap:0.5}).setView(S.center, Math.min(S.zoom, MAP_MAX));
-L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-  {maxNativeZoom:19, maxZoom:MAP_MAX, attribution:'Imagery © Esri, Maxar, Earthstar Geographics'}).addTo(map);
+// ภาพดาวเทียม Esri: บางพื้นที่ไม่มีภาพซูมละเอียด (ขึ้น "Map data not yet available") — ขอแบบ blankTile=false (ไม่มี = 404)
+// แล้วถอยไปใช้ภาพซูมต่ำกว่าทีละขั้น ขยายส่วนที่ตรงกับช่องนี้ จนกว่าจะเจอภาพ (ซูมเข้าได้เสมอ ไม่เป็นพื้นเทา)
+const ESRI_IMG = (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}?blankTile=false`;
+const ImgFB = L.GridLayer.extend({ createTile(c, done){
+  const t = document.createElement('div'), img = new Image(), T = this.getTileSize().x; let d = 0;
+  t.style.overflow = 'hidden'; img.alt = ''; img.style.cssText = 'position:absolute;max-width:none;pointer-events:none';
+  const go = () => { const s = 2 ** d, x = Math.floor(c.x/s), y = Math.floor(c.y/s);
+    Object.assign(img.style, {width:T*s + 'px', height:T*s + 'px', left:-(c.x - x*s)*T + 'px', top:-(c.y - y*s)*T + 'px'});
+    img.src = ESRI_IMG(c.z - d, x, y); };
+  img.onload = () => done(null, t);
+  img.onerror = () => { if (++d <= 6 && c.z - d >= 0) go(); else done(null, t); };
+  t.appendChild(img); go(); return t; } });
+new ImgFB({maxNativeZoom:19, maxZoom:MAP_MAX, attribution:'Imagery © Esri, Maxar, Earthstar Geographics'}).addTo(map);
 const labels = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {maxNativeZoom:19, maxZoom:MAP_MAX});
 L.control.layers(null, {'ชื่อสถานที่':labels}, {position:'topright'}).addTo(map);
 L.control.scale({imperial:false, maxWidth:160}).addTo(map);
@@ -1472,7 +1483,7 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.8.6';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.8.7';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
 const reloadApp = async () => {
