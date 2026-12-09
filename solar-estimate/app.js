@@ -759,7 +759,7 @@ const gPrev = L.layerGroup().addTo(map);
 function syncDrawUi(){ document.body.classList.toggle('aim', !!(drawing && drawOpt.aim));
   $('#aim').classList.toggle('on', drawOpt.aim); $('#aim').setAttribute('aria-pressed', drawOpt.aim);
   $('#ortho').classList.toggle('on', drawOpt.ortho); $('#ortho').setAttribute('aria-pressed', drawOpt.ortho); }
-function startDraw(kind){ drawing = {kind, pts:[]}; selId = null; drawAreas(); map.doubleClickZoom.disable(); document.body.classList.add('drawing'); syncDrawUi(); renderDraw(); }
+function startDraw(kind){ if (pasting) stopPaste(); drawing = {kind, pts:[]}; selId = null; drawAreas(); map.doubleClickZoom.disable(); document.body.classList.add('drawing'); syncDrawUi(); renderDraw(); }
 function endDraw(){ drawing = null; gDraw.clearLayers(); gPrev.clearLayers(); map.doubleClickZoom.enable(); document.body.classList.remove('drawing', 'aim', 'ridging'); $('#hint').classList.add('hide'); }
 // จัดมุมฉาก: c ใหม่เทียบกับด้าน a→b ก่อนหน้า
 function snapPt(pts, c){
@@ -873,11 +873,11 @@ function newArea(kind, pts, ot){
   const mt = S.areas.find(a => a.kind === 'pv')?.mount || 'metal', M = MOUNT[mt];
   return {id:uid(), kind, name:'อาคาร '+k, pts, mount:mt, tilt:M.tilt, orient:M.orient, rows:M.rows, setback:M.setback, face:'auto', faceDeg:180, height:M.height, walk:M.walk, sun:M.sun};
 }
-map.on('click', e => { if (picking){ setPin([e.latlng.lat, e.latlng.lng]); return; } if (!drawing || drawOpt.aim) return; addPt([e.latlng.lat, e.latlng.lng]); });
+map.on('click', e => { if (pasting){ pasteAt([e.latlng.lat, e.latlng.lng]); return; } if (picking){ setPin([e.latlng.lat, e.latlng.lng]); return; } if (!drawing || drawOpt.aim) return; addPt([e.latlng.lat, e.latlng.lng]); });
 // จุดติดตั้งอินเวอร์เตอร์: กดปุ่ม 📍 แล้วแตะแผนที่ (ลากหมุดเพื่อปรับได้) — กรอบสีม่วง = ขนาดพื้นที่ติดตั้งจากแท็บ 4 หมุนตามขอบอาคาร
 let picking = false, pinMk = {}, pinFor = null;
 const gPin = L.layerGroup().addTo(map);
-function pickPin(forId = null){ if (drawing) endDraw(); picking = true; pinFor = forId; document.body.classList.add('picking');
+function pickPin(forId = null){ if (drawing) endDraw(); if (pasting) stopPaste(); picking = true; pinFor = forId; document.body.classList.add('picking');
   const pv = S.areas.filter(a => a.kind === 'pv' && a.pts.length >= 3);   // ซูมเข้าหาอาคารก่อน จะได้แตะแม่น
   if (pv.length && map.getZoom() < 18) map.fitBounds(L.polygon(pv.flatMap(a => a.pts)).getBounds(), {padding:[60,60], maxZoom:20, animate:false});
   const nm = forId && S.areas.find(a => a.id === forId)?.name;
@@ -930,17 +930,41 @@ function drawAreas(){
   for (const a of S.areas){
     const pv = a.kind === 'pv', sel = a.id === selId;
     const pg = L.polygon(a.pts, {color:pv ? EQ.area.c : EQ.ex.c, weight:sel ? 3.5 : 2, fillOpacity:pv ? 0.06 : 0.3, dashArray:pv ? null : '5 4'}).addTo(gAreas);
-    pg.on('click', ev => { if (drawing || picking) return; L.DomEvent.stopPropagation(ev); selId = a.id; drawAreas(); renderForms(); });
+    pg.on('click', ev => { if (pasting){ L.DomEvent.stopPropagation(ev); pasteAt([ev.latlng.lat, ev.latlng.lng]); return; } if (drawing || picking) return; L.DomEvent.stopPropagation(ev); selId = a.id; drawAreas(); renderForms(); });
     polys[a.id] = pg;
     if (pv && a.ridgeLn && a.ridge === 'line' && a.mount !== 'ground') L.polyline(a.ridgeLn, {color:RIDGE_C, weight:sel ? 4 : 3, dashArray:'10 6', interactive:false}).addTo(gAreas);
-    if (sel) editHandles(a, pg);
+    if (sel && !pasting) editHandles(a, pg);   // ระหว่างวาง: ไม่มีจุดลาก มาบังการแตะ
   }
   renderChips();
 }
 // ปุ่มอาคาร: [อาคาร 1] [อาคาร 2] … แตะ = เลือก + ซูมไปอาคารนั้น · "+ อาคาร" = ขีดสัน → มุมหลังคา
 function renderChips(){ const el = $('#bldChips'); if (!el) return; const pv = S.areas.filter(a => a.kind === 'pv');
   el.innerHTML = pv.map(a => `<button class="bchip${a.id === selId ? ' on' : ''}" data-bld="${esc(a.id)}">${esc(a.name)}<small>${fmt(areaM2(a.pts), 0)} ม²</small></button>`).join('');
-  $('#drawPv').textContent = pv.length ? '+ อาคาร' : '+ อาคาร 1'; }
+  $('#drawPv').textContent = pv.length ? '+ อาคาร' : '+ อาคาร 1'; renderSelBar(); }
+// แถบจัดการพื้นที่ที่เลือกในแท็บ 1 (แตะอาคาร/สิ่งกีดขวางบนแผนที่): ดู · คัดลอก · ลบ · ตั้งค่า  และ  วาง (ที่คัดลอกไว้ แตะแผนที่ได้หลายจุด)
+let clip = null, pasting = false;
+function renderSelBar(){ const el = $('#selBar'); if (!el) return; const a = S.areas.find(x => x.id === selId);
+  const ic = a ? (a.kind === 'ex' ? (OBS[a.ot]?.icon || '⬛') : '🏢') : '';
+  el.innerHTML = (a ? `<b class="sbn">${ic} ${esc(a.name)}</b><button data-sb="zoom">🔍 ดู</button><button data-sb="copy">⧉ คัดลอก</button><button data-sb="set">⚙ ตั้งค่า</button><button data-sb="del" class="b-del">🗑 ลบ</button>` : '')
+    + (clip ? `<button data-sb="paste" class="${pasting ? 'b-ok on' : 'b-ok'}">${pasting ? '✓ หยุดวาง' : `📋 วาง ${esc(clip.name)}`}</button>` : '');
+  el.classList.toggle('hide', !a && !clip); }
+function pasteAt(ll){ if (!clip) return;
+  const c = clip.ctr || ctrOf(clip.pts), dl = ll[0] - c[0], dg = ll[1] - c[1];
+  const b = {...JSON.parse(JSON.stringify(clip)), id:uid()}; b.pts = b.pts.map(p => [p[0] + dl, p[1] + dg]);
+  if (b.ctr) b.ctr = [ll[0], ll[1]]; if (b.ridgeLn) b.ridgeLn = b.ridgeLn.map(p => [p[0] + dl, p[1] + dg]);
+  if (b.kind === 'ex'){ const base = OBS[b.ot]?.short || clip.name.replace(/\s*\d+$/, '') || 'สิ่งกีดขวาง', used = new Set(S.areas.map(x => x.name)); let k = 2; while (used.has(base + ' ' + k)) k++; b.name = base + ' ' + k; }
+  else { const used = new Set(S.areas.map(x => x.name)); let k = S.areas.filter(x => x.kind === 'pv').length + 1; while (used.has('อาคาร ' + k)) k++; b.name = 'อาคาร ' + k; }
+  S.areas.push(b); selId = b.id; compute(); renderForms(); toast(`วาง ${b.name} แล้ว — แตะจุดอื่นเพื่อวางเพิ่ม หรือกด "หยุดวาง"`); }
+const ctrOf = pts => [pts.reduce((s, p) => s + p[0], 0)/pts.length, pts.reduce((s, p) => s + p[1], 0)/pts.length];
+const stopPaste = () => { pasting = false; document.body.classList.remove('picking'); $('#hint').classList.add('hide'); drawAreas(); };
+document.addEventListener('click', e => { const b = e.target.closest('[data-sb]'); if (!b) return; const act = b.dataset.sb, a = S.areas.find(x => x.id === selId);
+  if (act === 'paste'){ if (pasting) return stopPaste(); if (drawing || picking) return;
+    pasting = true; document.body.classList.add('picking'); $('#hint').textContent = `แตะแผนที่ตรงจุดที่จะวาง ${clip.name} (วางได้หลายจุด) · กด "หยุดวาง" เมื่อเสร็จ`; $('#hint').classList.remove('hide'); drawAreas(); return; }
+  if (!a) return;
+  if (act === 'zoom') map.fitBounds(L.polygon(a.pts).getBounds(), {padding:[40,40], maxZoom:a.kind === 'ex' ? 22 : 20});
+  if (act === 'copy'){ clip = JSON.parse(JSON.stringify(a)); renderSelBar(); toast(`คัดลอก ${a.name} แล้ว — กด "📋 วาง" แล้วแตะแผนที่ตรงจุดใหม่`); }
+  if (act === 'set'){ setTab('design'); setTimeout(() => document.querySelector(`#areas [data-id="${CSS.escape(a.id)}"]`)?.closest('.card')?.scrollIntoView({behavior:'smooth', block:'start'}), 80); }
+  if (act === 'del'){ if (!confirm(`ลบ ${a.name} ?`)) return; S.areas = S.areas.filter(x => x.id !== a.id); selId = null; compute(); renderForms(); toast('ลบ ' + a.name + ' แล้ว'); } });
 document.addEventListener('click', e => { const b = e.target.closest('[data-bld]'); if (!b || drawing) return;
   const a = S.areas.find(x => x.id === b.dataset.bld); if (!a) return; selId = a.id; drawAreas(); renderForms();
   map.fitBounds(L.polygon(a.pts).getBounds(), {padding:[40,40], maxZoom:20}); });
@@ -1483,7 +1507,7 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.8.7';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.8.8';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
 const reloadApp = async () => {

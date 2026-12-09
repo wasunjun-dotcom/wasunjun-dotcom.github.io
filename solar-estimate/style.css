@@ -87,6 +87,11 @@ body.aim #cross{display:block}body.drawing #mapLegend{display:none}
 .bchip{background:#fff;border:1.5px solid var(--line);color:var(--ink);font-weight:600;border-radius:999px}
 .bchip.on{border-color:#e8a317;background:#fff7e0;box-shadow:0 0 0 2px #e8a31733}
 .bchip small{font-weight:400;color:#64748b;margin-left:4px}
+.selbar{display:flex;flex:1 0 100%;order:-1;gap:6px;flex-wrap:wrap;align-items:center;padding:6px 8px;border:1.5px solid #e8a317;background:#fff7e0;border-radius:12px}
+.selbar.hide{display:none}
+.selbar .sbn{font-size:14px;margin-right:2px;white-space:nowrap}
+.selbar button{padding:6px 10px}
+.selbar [data-sb=paste].on{background:var(--navy);color:#fff;border-color:var(--navy)}
 .rfx{display:grid;gap:10px;margin:12px 0}.rfx button{text-align:left;padding:12px 14px;font-size:16px}.rfx small{display:block;color:#64748b;font-size:13px;margin-top:2px}
 body.picking .b-pin{background:#6d4ae0;color:#fff;box-shadow:0 0 0 3px #6d4ae055}
 body.picking #map{cursor:crosshair}body.picking #mapLegend{display:none}
