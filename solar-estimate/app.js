@@ -74,15 +74,14 @@ const areaRes = a => ((isSplit() && S.rooms?.[a.id]?.cat) || S.cat) === 'res';
 function applyCat(a, res){ if (a.kind !== 'pv' || a.mount === 'ground') return;
   if (res) Object.assign(a, RES_PROF, isRack(a) ? {orient:'P', rows:1} : null);
   else { const M = MOUNT[a.mount] || MOUNT.metal; RES_KEYS.forEach(k => delete a[k]); a.setback = M.setback; a.orient = M.orient; if (isRack(a)) a.rows = M.rows; } }
-// ดาดฟ้า / พื้นดิน = โต๊ะขาตั้งเอียง: แถวยาวแนวตะวันออก–ตก หันใต้ เอียงตามละติจูด
+// ดาดฟ้า / พื้นดิน = โต๊ะขาตั้งเอียง: แถวยาวแนวตะวันออก–ตก หันใต้ เอียง 10° ช่องว่างแถว 0.60 ม. (latTilt = ค่าตั้งต้นของ v1.13.0–1.13.1 ใช้ตรวจโครงการเก่า)
 const isRack = a => a.mount !== 'metal';
 const latTilt = a => a.pts?.length ? Math.max(5, Math.round(Math.abs(a.pts.reduce((s, p) => s + p[0], 0)/a.pts.length))) : 14;
 function mountDef(a, mt, keep){ const M = MOUNT[mt], k0 = {}; if (keep) ['height','setback','guard','walk'].forEach(k => { if (a[k] != null) k0[k] = a[k]; });
   Object.assign(a, {mount:mt, tilt:M.tilt, orient:M.orient, rows:M.rows, setback:M.setback, height:M.height, walk:M.walk, sun:M.sun});
   ['group','sgap','ridge','ridgeSb','wk','life','pipe','tray','guard','low','rgap'].forEach(k => delete a[k]);
   if (areaRes(a)) applyCat(a, true);
-  if (mt !== 'metal') a.tilt = latTilt(a);
-  Object.assign(a, k0); a.fv = 2; }
+  Object.assign(a, k0); a.fv = 3; }
 // ช่วงความยาวสตริงที่ใช้จัดกลุ่ม: จากอินเวอร์เตอร์ที่เลือก (อัตโนมัติ = รุ่นใหญ่สุดของยี่ห้อ/เฟสนั้น) → จำนวนแถวต่อกลุ่ม hmin–hmax (กลุ่มละ 2 แถว)
 // ช่วงความยาวสตริง (แผง) ของอินเวอร์เตอร์: ตามแรงดัน · SolarEdge = ตามจำนวนออปติไมเซอร์และกำลังต่อสตริง
 // ออปติไมเซอร์ที่ใช้กับอินเวอร์เตอร์รุ่นนี้ (SolarEdge ต้องมีเสมอ → ค่าเริ่มต้น P605 1:1)
@@ -459,7 +458,9 @@ function calc(){
   const exs = ex.map(a => ({pts:a.pts.map(P.xy), cl:Math.max(+a.clr || 0.3, 0.001)}));
   const win = stringWindow(mod); out.win = win;
   // โครงการเก่า: ดาดฟ้า/พื้นดิน (รวม "เมทัลชีท + ไม่มีสัน" ที่เกิดจากปุ่มดาดฟ้าเดิม) → โต๊ะขาตั้งเอียงหันใต้ ทำครั้งเดียว
-  for (const a of pv) if (a.fv !== 2){ if (isRack(a) || a.ridge === 'none') mountDef(a, isRack(a) ? a.mount : 'flat', true); a.fv = 2; }
+  for (const a of pv) if (a.fv !== 3){ if (a.fv !== 2){ if (isRack(a) || a.ridge === 'none') mountDef(a, isRack(a) ? a.mount : 'flat', true); }
+    else if (isRack(a) && +a.sun === 45 && +a.tilt === latTilt(a)){ a.tilt = MOUNT[a.mount].tilt; a.sun = MOUNT[a.mount].sun; }   // ค่าตั้งต้นเดิมที่ยังไม่ได้แก้เอง → ค่าใหม่
+    a.fv = 3; }
   for (const a of pv) out.areas.push(sizeArea(layoutArea(a, mod, exs, P, win), mod, P));
   // อาคาร 2 หลังขึ้นไป + "แยกตามอาคาร": แต่ละอาคารออกแบบสตริง/อินเวอร์เตอร์/ห้อง INV ของตัวเอง แล้วรวมผลทั้งโครงการ
   if (isSplit() && out.areas.length > 1){
@@ -1766,7 +1767,7 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.13.1';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.13.2';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
 const reloadApp = async () => {
