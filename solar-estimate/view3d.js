@@ -278,6 +278,7 @@ window.V3 = (() => {
   document.getElementById('v3iso').onclick = () => view('iso');
   document.getElementById('v3room').onclick = () => view('room');
   document.getElementById('v3sat').onclick = () => { satOn = !satOn; applySat(); };
-  document.getElementById('v3png').onclick = () => { if (!rnd) return; const a = document.createElement('a'); a.href = rnd.domElement.toDataURL('image/jpeg', 0.92); a.download = '3D_' + new Date().toLocaleDateString('sv') + '.jpg'; a.click(); };
+  document.getElementById('v3png').onclick = () => { if (!rnd) return; const cv = document.createElement('canvas'), src = rnd.domElement; cv.width = src.width; cv.height = src.height; const g = cv.getContext('2d'); g.drawImage(src, 0, 0); window.wmDraw?.(g, cv.width, cv.height);
+    const a = document.createElement('a'); a.href = cv.toDataURL('image/jpeg', 0.92); a.download = '3D_' + new Date().toLocaleDateString('sv') + '.jpg'; a.click(); };
   return {show, snap};
 })();

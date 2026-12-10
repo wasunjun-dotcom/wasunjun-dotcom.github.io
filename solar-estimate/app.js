@@ -1604,6 +1604,13 @@ $('#priceBook').onclick = () => { const n = Object.keys(BOOK).length;
     ${n ? `<table><tbody>${Object.entries(BOOK).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${fmt(v)}</td></tr>`).join('')}</tbody></table>` : ''}
     <p class="tools wrap"><button onclick="this.closest('dialog').close()">ปิด</button>${n ? '<button class="b-del" id="bookClear">ล้างราคาที่จำไว้</button>' : ''}</p>`);
   const b = document.getElementById('bookClear'); if (b) b.onclick = () => { if (!confirm('ล้างราคาที่จำไว้ทั้งหมด แล้วกลับไปใช้ราคาอ้างอิง?')) return; BOOK = {}; saveBook(); $('#dlg').close(); renderBoq(); toast('ล้างราคาที่จำไว้แล้ว'); }; };
+// ลายน้ำในทุกไฟล์ที่ส่งออก
+const WM = 'Design by วสันต์ J';
+window.wmDraw = (g, w, h) => { const fs = Math.max(18, Math.round(Math.max(w, h)/32)); g.save(); g.beginPath(); g.rect(0, 0, w, h); g.clip();
+  g.font = `700 ${fs}px Sarabun, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = fs/14; g.lineJoin = 'round'; g.fillStyle = 'rgba(255,255,255,.42)'; g.strokeStyle = 'rgba(11,29,58,.32)';
+  const nx = 2, ny = Math.max(2, Math.round(h/w*3.2));
+  for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++){ g.save(); g.translate(w*(x + 0.5 + (y % 2 ? 0.12 : -0.12))/nx, h*(y + 0.5)/ny); g.rotate(-25*Math.PI/180); g.strokeText(WM, 0, 0); g.fillText(WM, 0, 0); g.restore(); }
+  g.restore(); };
 function download(name, blob){ const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); }
 const fname = ext => `${(S.name || 'estimate').replace(/[\\/:*?"<>|]/g, '_')}_${new Date().toLocaleDateString('sv')}.${ext}`;
 $('#csv').onclick = () => { const rows = boqRows(); if (!rows.length) return toast('ยังไม่มี BOQ');
@@ -1615,6 +1622,7 @@ $('#csv').onclick = () => { const rows = boqRows(); if (!rows.length) return toa
     .forEach(([a, b]) => lines.push(['', a, '', '', '', '', b, ''].map(q).join(',')));
   lines.push(q(`ราคาอ้างอิงตลาดโดยประมาณ ${window.PRICE_DATE} ไม่รวม VAT — ต้องขอใบเสนอราคาจริงก่อนยื่น`));
   lines.push(q('หมายเหตุ: ' + pvNote()));
+  lines.push(q(WM));
   download(fname('csv'), new Blob(['﻿' + lines.join('\r\n')], {type:'text/csv;charset=utf-8'})); };
 function summaryJson(){
   const r = R || {}, sys = r.sys;
@@ -1651,7 +1659,7 @@ window.satCanvas = async (b, maxPx) => {
   let ok = true; try { g.getImageData(0, 0, 1, 1); } catch(e){ ok = false; }
   return {cv, ok, X:p => mx(p[1], z) - x0, Y:p => my(p[0], z) - y0, mpp:(b.e-b.w)*111320*Math.cos((b.n+b.s)/2*D2R)/cv.width};
 };
-async function layoutImage(){
+async function layoutImage(wm){
   if (!S.areas.length) return null;
   // ขยายภาพให้กว้างอย่างน้อย 1600 px เพื่อให้เส้นและคำอธิบายสัญลักษณ์คมชัดเท่ากันทุกขนาดพื้นที่
   const b = bboxLL(15), sat = await satCanvas(b, 1800), k = Math.max(1, 1600/sat.cv.width);
@@ -1665,6 +1673,7 @@ async function layoutImage(){
   for (const Lr of R?.areas || []) for (const f of featList(Lr)){ const ll = f.pts.map(R.P.ll);
     g.beginPath(); ll.forEach((p, i) => i ? g.lineTo(X(p), Y(p)) : g.moveTo(X(p), Y(p))); if (f.closed) g.closePath();
     g.strokeStyle = f.st[0]; g.lineWidth = f.k === 'walk' ? Math.max(3, 0.4/sat.mpp) : f.st[1]*1.5; g.setLineDash(f.st[2] ? f.st[2].split(' ').map(v => v*2) : []); g.stroke(); g.setLineDash([]); }
+  if (wm) wmDraw(g, ex.w, ex.h);
   // แถบล่าง: มาตราส่วน + คำอธิบายสัญลักษณ์ + ชื่อโครงการ
   const keys = legendKeys(), CW = 510, cols = Math.max(1, Math.floor((ex.w - 20)/CW)), lgRows = Math.ceil(keys.length/cols), foot = 124 + lgRows*48;
   const out = document.createElement('canvas'); out.width = ex.w; out.height = ex.h + foot; const o = out.getContext('2d');
@@ -1685,7 +1694,7 @@ async function layoutImage(){
   o.fillStyle = '#fff'; o.font = '700 22px sans-serif'; o.textBaseline = 'alphabetic'; o.fillText('N', -8, 38); o.restore();
   try { return out.toDataURL('image/jpeg', 0.9); } catch(e){ return null; }
 }
-$('#png2d').onclick = async () => { const u = await layoutImage(); if (!u) return toast('ยังไม่มีพื้นที่'); download(fname('jpg'), await (await fetch(u)).blob()); };
+$('#png2d').onclick = async () => { const u = await layoutImage(true); if (!u) return toast('ยังไม่มีพื้นที่'); download(fname('jpg'), await (await fetch(u)).blob()); };
 
 /* ---------- report (print → PDF) ---------- */
 $('#report').onclick = async () => {
@@ -1700,7 +1709,7 @@ $('#report').onclick = async () => {
   const r = R, sys = r.sys, mod = getMod(), rows = boqRows(); let i = 0;
   const c = S.areas.flatMap(a => a.pts), lat = c.reduce((s,p) => s+p[0], 0)/c.length, lng = c.reduce((s,p) => s+p[1], 0)/c.length;
   const T0 = boqTotals(rows);
-  $('#print').innerHTML = `<div class="rp-cover"><div class="rp-brand">SOLAR ESTIMATED BY WASUN.J</div>
+  $('#print').innerHTML = `<div class="rp-wm" aria-hidden="true">${`<span>${WM}</span>`.repeat(3)}</div><div class="rp-cover"><div class="rp-brand">SOLAR ESTIMATED BY WASUN.J</div>
       <h1>ข้อเสนอระบบโซลาร์เซลล์เบื้องต้น</h1><div class="rp-proj">${esc(S.name)}</div>
       <div class="rp-meta">${S.customer ? esc(S.customer) + ' · ' : ''}วันที่ ${new Date().toLocaleDateString('th-TH', {dateStyle:'long'})} · พิกัด ${lat.toFixed(6)}, ${lng.toFixed(6)}</div></div>
     <div class="rp-kpi">
@@ -1746,7 +1755,7 @@ $('#btnProj').onclick = () => {
     ${all.length > 1 ? `<p><button class="b-del" id="pDel">ลบโครงการที่เปิดอยู่</button></p>` : ''}
     <p><button onclick="this.closest('dialog').close()">ปิด</button></p>`);
   $('#pNew').onclick = () => { S = newProject(); S.center = [map.getCenter().lat, map.getCenter().lng]; S.zoom = map.getZoom(); selId = null; save(); $('#dlg').close(); compute(); renderForms(); toast('สร้างโครงการใหม่แล้ว'); };
-  $('#pExp').onclick = () => download(fname('json'), new Blob([JSON.stringify(S, null, 1)], {type:'application/json'}));
+  $('#pExp').onclick = () => download(fname('json'), new Blob([JSON.stringify({designBy:WM, ...S, designBy:WM}, null, 1)], {type:'application/json'}));
   $('#pImp').onclick = () => $('#importFile').click();
   $('#pDel') && ($('#pDel').onclick = () => { if ($('#pDel').dataset.sure !== '1'){ $('#pDel').dataset.sure = '1'; $('#pDel').textContent = 'กดอีกครั้งเพื่อยืนยันการลบ'; return; }
     const all2 = loadAll(); delete all2[S.id]; saveAll(all2); const nx = Object.values(all2)[0]; openProject(nx || newProject()); $('#dlg').close(); toast('ลบแล้ว'); });
@@ -1775,7 +1784,7 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.13.3';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.13.4';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
 const reloadApp = async () => {
