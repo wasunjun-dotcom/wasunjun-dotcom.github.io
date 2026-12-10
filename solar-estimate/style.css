@@ -109,6 +109,8 @@ body.picking #map{cursor:crosshair}body.picking #mapLegend{display:none}
 .pinv.far span{background:#9ca3af}.pinv.far i{border-top-color:#9ca3af}
 .pinv i{display:block;width:0;height:0;margin:-1px auto 0;border:5px solid transparent;border-top:7px solid #6d4ae0;border-bottom:0}
 .pinv span{display:block;background:#6d4ae0;color:#fff;font:700 11px/22px Sarabun,sans-serif;text-align:center;border-radius:6px;border:2px solid #fff;box-shadow:0 1px 4px #0007}
+.pinv.pmdb span{background:#e8590c}.pinv.pmdb i{border-top-color:#e8590c}
+.pinv.pct span{background:#0f766e}.pinv.pct i{border-top-color:#0f766e}
 #cross{z-index:1001}
 .tools #addPt{display:none}body.aim .tools #addPt{display:inline-block;font-weight:700}
 .tools .tg{opacity:.6}.tools .tg.on{opacity:1;background:var(--navy);color:#fff;border-color:var(--navy)}

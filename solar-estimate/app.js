@@ -6,7 +6,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const fmt = (n, d=0) => (+n || 0).toLocaleString('th-TH', {minimumFractionDigits:d, maximumFractionDigits:d});
 const uid = () => Math.random().toString(36).slice(2, 9);
 const MODS = window.PV_MODULES, INVS = window.INVERTERS, MOUNT = window.MOUNTS;
-const DEF_CFG = {mod:'n620', brand:'Huawei', inv:'auto', ph:3, dcac:1.2, limit:0, tmin:10, tcell:70, yield:1350, dpv:30, dac:20};
+const DEF_CFG = {mod:'n620', brand:'Huawei', inv:'auto', ph:3, dcac:1.2, limit:0, tmin:10, tcell:70, yield:1350, dpv:30, dac:20,
+  conn:'lv', mvKv:'22', mvBudget:350000, zx:'1', mdbA:0};   // conn = เชื่อมต่อแรงต่ำ/แรงสูง, zx = กันไฟย้อน, mdbA = พิกัดเมนเบรกเกอร์ MDB เดิม (0 = ประมาณให้)
 const DIRS = ['เหนือ','ตะวันออกเฉียงเหนือ','ตะวันออก','ตะวันออกเฉียงใต้','ใต้','ตะวันตกเฉียงใต้','ตะวันตก','ตะวันตกเฉียงเหนือ'];
 const dirName = d => DIRS[Math.round(((d % 360) + 360) % 360 / 45) % 8];
 
@@ -74,11 +75,14 @@ function applyCat(a, res){ if (a.kind !== 'pv' || a.mount === 'ground') return;
   if (res) Object.assign(a, RES_PROF);
   else { const M = MOUNT[a.mount] || MOUNT.metal; RES_KEYS.forEach(k => delete a[k]); a.setback = M.setback; a.orient = M.orient; } }
 // ช่วงความยาวสตริงที่ใช้จัดกลุ่ม: จากอินเวอร์เตอร์ที่เลือก (อัตโนมัติ = รุ่นใหญ่สุดของยี่ห้อ/เฟสนั้น) → จำนวนแถวต่อกลุ่ม hmin–hmax (กลุ่มละ 2 แถว)
+// ช่วงความยาวสตริง (แผง) ของอินเวอร์เตอร์: ตามแรงดัน · SolarEdge = ตามจำนวนออปติไมเซอร์และกำลังต่อสตริง
+const sWin = (iv, mod, vocC, vmpC, vmpH) => iv.opt ? {smin:iv.opt.min, smax:Math.min(iv.opt.max, Math.floor(iv.opt.pw/mod.wp))}
+  : {smax:Math.min(Math.floor(iv.vmax/vocC), Math.floor(iv.vmpp/vmpC)), smin:Math.ceil(iv.vmin/vmpH)};
 function stringWindow(mod){
   const c = S.cfg, k = 1 + mod.tc/100*(c.tmin-25), vocC = mod.voc*k, vmpC = mod.vmp*k, vmpH = mod.vmp*(1 + mod.tc/100*(c.tcell-25));
   const list = invList(); if (!list.length) return null;
   const iv = list.reduce((b, x) => x.ac > b.ac ? x : b, list[0]);
-  const smax = Math.min(Math.floor(iv.vmax/vocC), Math.floor(iv.vmpp/vmpC)), smin = Math.ceil(iv.vmin/vmpH);
+  const {smax, smin} = sWin(iv, mod, vocC, vmpC, vmpH);
   const hmax = Math.floor(smax/2), hmin = Math.ceil(smin/2);
   return hmax >= hmin && hmax >= 1 ? {smin, smax, hmin, hmax, iv} : null;
 }
@@ -290,7 +294,7 @@ function sizeSystem(N, mod){
   const vocC = mod.voc*k, vmpC = mod.vmp*k, vmpH = mod.vmp*(1 + mod.tc/100*(c.tcell-25));
   let best = null;
   for (const iv of invList()){
-    const smax = Math.min(Math.floor(iv.vmax/vocC), Math.floor(iv.vmpp/vmpC)), smin = Math.ceil(iv.vmin/vmpH);
+    const {smax, smin} = sWin(iv, mod, vocC, vmpC, vmpH);
     if (smin > smax || N < smin) continue;
     const inputs = iv.mppt*iv.spm; let first = 0;
     for (let n=1; n<=80; n++){
@@ -321,7 +325,7 @@ function sizeStrings(lens, mod){
   const vocC = mod.voc*k, vmpC = mod.vmp*k, vmpH = mod.vmp*(1 + mod.tc/100*(c.tcell-25));
   const total = lens.reduce((s, l) => s + l, 0); let best = null;
   for (const iv of invList()){
-    const smax = Math.min(Math.floor(iv.vmax/vocC), Math.floor(iv.vmpp/vmpC)), smin = Math.ceil(iv.vmin/vmpH);
+    const {smax, smin} = sWin(iv, mod, vocC, vmpC, vmpH);
     const idx = lens.map((l, i) => i).filter(i => lens[i] >= smin && lens[i] <= smax).sort((p, q) => lens[q] - lens[p]);
     if (!idx.length) continue;
     const inputs = iv.mppt*iv.spm; let first = 0;
@@ -500,6 +504,7 @@ function roomOut(o, rc){
   o.place = placeRoom(o, rc);
   // ยังไม่ได้จิ้มจุด INV: วางชิดผนังด้านใต้ของอาคารให้ก่อน (นอกอาคาร = ผนังด้านนอก · ในอาคาร = ผนังด้านใน) ไม่ลอยกลางพื้นดิน
   if (!o.place && o.room && !rc?.pin){ const ap = autoPin(o, rc?.type === 'in'); if (ap){ delete o.pinFar; o.place = placeRoom(o, {...rc, pin:ap}); if (o.place) o.place.auto = true; } }
+  o.acRun = acRunOf(o);
   if (o.room && !o.room.fit) o.warn.push('ห้องอินเวอร์เตอร์: ' + o.room.msgs[0]);
   else if (o.roomA && !o.roomA.hOK) o.warn.push('ห้องอินเวอร์เตอร์: ' + o.roomA.lim.at(-1));
 }
@@ -532,7 +537,7 @@ const invTxt = sys => { if (!sys) return ''; const L = sys.multi ? sys.list.map(
   L.forEach(s => m[s.iv.name] = (m[s.iv.name] || 0) + s.n); return Object.entries(m).map(([k, n]) => `${k} × ${n}`).join(' + '); };
 const acKw = sys => sys.multi ? sys.ac : sys.n*sys.iv.ac;
 // รายการระดับโครงการ: คิดครั้งเดียวจากกำลังรวม (ไม่บวกซ้ำทุกอาคาร)
-const PROJ_K = new Set(['mdb','test','permit','crane','eng','meter','lbl']);
+const PROJ_K = new Set(['mdb','test','permit','crane','eng','meter','lbl','ct3','ctsec','cttb','mv']);
 const PROJ_P = {mdb:kw => Math.max(15000, 120*kw), test:kw => Math.max(10000, 200*kw), permit:kw => kw <= 10 ? 15000 : kw <= 200 ? 45000 : kw <= 1000 ? 90000 : 150000,
   crane:kw => Math.max(8000, 150*kw), eng:kw => Math.max(20000, 250*kw)};
 function mergeBoq(out){ const secs = [], byT = {}, rooms = [], seen = {};
@@ -561,6 +566,26 @@ function acCable(I, Lm, ph, rating){
   return {mm:240, par, vd:0};
 }
 const gnd = mm => mm <= 16 ? mm : mm <= 35 ? 16 : ([25,35,50,70,95].find(x => x >= mm/2) || 95);
+// ขนาดสายตาม IEC 60364-5-52 (XLPE/CV ทองแดง บนรางเคเบิล วิธี E): Iz = ค่าตาราง × k อุณหภูมิ 40°C × k จัดกลุ่ม (ตามจำนวนชุดขนาน) ≥ In/ชุด
+// และแรงดันตก ≤ 1.5% ที่กระแสใช้งานสูงสุด Ib — ใหญ่เกิน 240 mm² → เดินขนานเพิ่มชุด
+const OHM = {2.5:7.41, 300:0.0601, ...Object.fromEntries(window.CABLES.map(x => [x[0], x[2]]))};
+function iecCable(Ib, In, Lm, ph){ const K = window.IEC_K;
+  for (let par = 1; par <= 8; par++){ const k = K.amb40*K.grp[Math.min(par, K.grp.length) - 1];
+    for (const [mm, a2, a3, od] of window.IEC_E){ if (mm > 240 && par < 8) continue; const Iz = (ph === 3 ? a3 : a2)*k;
+      if (Iz < In/par) continue;
+      const vd = (ph === 3 ? Math.sqrt(3)*Ib*Lm/1000*OHM[mm]/par/400 : 2*Ib*Lm/1000*OHM[mm]/par/230)*100;
+      if (vd <= 1.5) return {mm, par, Iz, k, vd, od}; } }
+  const r = window.IEC_E.at(-1); return {mm:r[0], par:8, Iz:(ph === 3 ? r[2] : r[1])*K.amb40*K.grp[7], k:K.amb40*K.grp[7], vd:0, od:r[3]}; }
+// รางเคเบิลมีฝา สูง 100 มม.: พื้นที่สาย ≤ 40% และวางเรียงชั้นเดียวได้ (ให้ตรงกับค่าจัดกลุ่ม)
+function trayW(cab, ph){ const od = cab.od*(ph === 3 ? 1 : 0.8), g = od*0.55;   // + สายกราวด์
+  const area = cab.par*(Math.PI/4)*(od*od + g*g), wide = cab.par*(od + g + 10) + 20;
+  return window.TRAY_W.find(w => area <= 0.4*w*100 && wide <= w) || window.TRAY_W.at(-1); }
+// ระยะเดินสาย AC จากจุดตั้งอินเวอร์เตอร์ถึงตู้ MDB เดิม (หมุด "ห้องไฟฟ้า") และถึงจุด CT — เดินตามแนวฉาก + ขึ้น/ลง 6 ม.
+function acRunOf(o){ const c = S.cfg, P = o.P, md = S.mdb;
+  if (!md || !P || !o.place) return {len:+c.dac || 0, lenCt:+c.dac || 0, auto:false};
+  const pc = o.place.corners.map(P.xy), a = [pc.reduce((s, p) => s + p[0], 0)/4, pc.reduce((s, p) => s + p[1], 0)/4], b = P.xy(md);
+  const man = q => Math.abs(q[0] - a[0]) + Math.abs(q[1] - a[1]) + 6, ct = S.ctPin ? P.xy(S.ctPin) : b;
+  return {len:man(b), lenCt:man(ct), auto:true, pts:[P.ll(a), P.ll([b[0], a[1]]), md]}; }
 
 /* ---------- BOQ ---------- */
 function makeBoq(o, part){
@@ -660,30 +685,44 @@ function makeBoq(o, part){
   const cvP = mm => window.CV_THB[mm] ?? mm*5.6, cabP = mm => nc*cvP(mm) + cvP(gnd(mm))*0.85;   // ต่อเมตรของสาย 1 ชุด (รวมสายกราวด์)
   const mccbP = A => (window.MCCB_THB.find(x => x[0] >= A) || window.MCCB_THB.at(-1))[1] * (iv.ph === 3 ? 1 : 0.6);
   const spdP = iv.ph === 3 ? PR.acspd3 : PR.acspd1;
-  if (n === 1){
-    add(S4, 'ac1', 'สายไฟ AC อินเวอร์เตอร์ → MDB', `CV ${core}×${cab1.mm} mm² + G ${gnd(cab1.mm)} mm²${cab1.par>1?` ×${cab1.par} ชุด`:''} (Vd ≈ ${fmt(cab1.vd,2)}%)`, c.dac*1.1*cab1.par, 'ม.', '', cabP(cab1.mm), `cv|${core}|${cab1.mm}`);
-    add(S4, 'mccb1', 'เบรกเกอร์ PV ที่ MDB', `MCCB ${iv.ph === 3 ? '3P' : '2P'} ${b1} AT`, 1, 'ตัว', '', mccbP(b1), `mccb|${iv.ph}|${b1}`);
-  } else {
-    const It = I1*n, bt = brk(It*1.25), cabT = acCable(It, c.dac, iv.ph, bt), cabS = acCable(I1, 10, iv.ph, b1);
+  // ตู้โซลาร์/ตู้ AC → ตู้ MDB เดิม: Ib = กระแสออกสูงสุด (1.1 × พิกัด) · In = 1.25 × Ib → เบรกเกอร์มาตรฐาน · สายตาม IEC 60364-5-52 (Iz ≥ In) + Vd ≤ 1.5%
+  const res = o.room?.cat === 'res', run = o.acRun || {len:+c.dac || 0, lenCt:+c.dac || 0}, Lr = Math.max(3, run.len);
+  const Ib1 = I1*1.1, It = I1*n, Ibt = Ib1*n, bt = brk(Ibt*1.25), cabM = iecCable(Ibt, bt, Lr, iv.ph);
+  if (n > 1){ const cabS = acCable(I1, 10, iv.ph, b1);
     add(S4, 'acs', 'สายไฟ AC อินเวอร์เตอร์ → ตู้ AC Combiner', `CV ${core}×${cabS.mm} mm² + G ${gnd(cabS.mm)} mm²`, n*10*1.1, 'ม.', 'ประมาณ 10 ม./เครื่อง', cabP(cabS.mm), `cv|${core}|${cabS.mm}`);
-    add(S4, 'acb', 'ตู้ AC Combiner', `MCCB ${b1} AT × ${n} + Main ${bt} AT + SPD Type 2`, 1, 'ตู้', 'รวมเบรกเกอร์ในตู้', PR.acbox + n*mccbP(b1) + mccbP(bt) + spdP, `acb|${n}|${b1}|${bt}`);
-    add(S4, 'ac1', 'สายไฟ AC ตู้ Combiner → MDB', `CV ${core}×${cabT.mm} mm² + G ${gnd(cabT.mm)} mm²${cabT.par>1?` ×${cabT.par} ชุด`:''} (Vd ≈ ${fmt(cabT.vd,2)}%)`, c.dac*1.1*cabT.par, 'ม.', '', cabP(cabT.mm), `cv|${core}|${cabT.mm}`);
-    add(S4, 'mccb1', 'เบรกเกอร์ PV ที่ MDB', `MCCB 3P ${bt} AT`, 1, 'ตัว', '', mccbP(bt), `mccb|3|${bt}`);
-  }
+    add(S4, 'acb', 'ตู้ AC Combiner', `MCCB ${b1} AT × ${n} + Main ${bt} AT + SPD Type 2`, 1, 'ตู้', 'รวมเบรกเกอร์ในตู้', PR.acbox + n*mccbP(b1) + mccbP(bt) + spdP, `acb|${n}|${b1}|${bt}`); }
   add(S4, 'acspd', 'AC SPD Type 2', iv.ph === 3 ? '3P+N, In 20 kA' : '1P+N, In 20 kA', 1, 'ชุด', '', spdP, 'acspd' + iv.ph);
-  add(S4, 'actray', 'รางเดินสาย / ท่อ AC', 'ท่อ IMC / รางเคเบิล', c.dac, 'ม.', 'ประมาณการ');
   sec.push(S4);
-  // monitoring + grounding + other
+  const SA = {t:`ระบบสาย AC ${n > 1 ? 'ตู้ AC Combiner' : res ? 'ตู้โซลาร์' : 'อินเวอร์เตอร์'} → ตู้ MDB เดิม`, items:[]}, wT = trayW(cabM, iv.ph);
+  const cabLen = (Lr + 4)*1.05*cabM.par;   // + ปลายสายเข้าตู้ 2 ม. ต่อข้าง, เผื่อ 5%
+  o.acSum = {len:Lr, auto:!!run.auto, mm:cabM.mm, par:cabM.par, tray:res ? 0 : wT, bt, Ibt, Iz:cabM.Iz, vd:cabM.vd};
+  add(SA, 'ac1', `สายไฟ CV ${core} ทองแดง (XLPE 0.6/1 kV)`, `${core}×${cabM.mm} mm² + G ${gnd(cabM.mm)} mm²${cabM.par > 1 ? ` × ${cabM.par} ชุดขนาน` : ''} · Ib ${fmt(Ibt,1)} A, In ${bt} A, Iz ${fmt(cabM.Iz*cabM.par,0)} A (IEC 60364-5-52 วิธี E, k=${fmt(cabM.k,2)}) · Vd ≈ ${fmt(cabM.vd,2)}%`,
+    cabLen, 'ม.', `ระยะเดินสาย ${fmt(Lr,1)} ม.${run.auto ? ' (จากหมุดห้องไฟฟ้า)' : ' (ค่าในแท็บ 2)'}`, cabP(cabM.mm), `cv|${core}|${cabM.mm}`);
+  add(SA, 'mccb1', 'เบรกเกอร์ PV ที่ตู้ MDB เดิม', `MCCB ${iv.ph === 3 ? '3P' : '2P'} ${bt} AT (ติดตั้งเพิ่มในตู้ MDB)`, 1, 'ตัว', '', mccbP(bt), `mccb|${iv.ph}|${bt}`);
+  if (res) add(SA, 'imcac', 'ท่อร้อยสาย IMC/EMT + ข้อต่อ/แคลมป์', `ขนาดตามสาย ${core}×${cabM.mm} mm² ตามแนวผนัง/ใต้ชายคา`, Lr, 'ม.', 'ประมาณการ', 150, 'imcac');
+  else { add(SA, 'ctray', 'รางเคเบิล HDG มีฝาปิด (Cable tray with cover)', `${wT}×100 มม. · สาย ${cabM.par} ชุดวางชั้นเดียว เติมไม่เกิน 40% · ยาวรวม ${fmt(Lr,1)} ม.`, Lr, 'ม.', 'ประมาณการ', PR.ctray[wT], 'ctray|' + wT);
+    add(SA, 'ctsup', 'ขายึดรางเคเบิล + พุก', `ระยะ ≤ ${window.ROOF_SPEC.traySup} ม.`, Math.ceil(Lr/window.ROOF_SPEC.traySup) + 1, 'ชุด', '', PR.traysup, 'traysup');
+    add(SA, 'ctfit', 'ข้องอ/สามทาง/ข้อต่อรางเคเบิล', 'ประมาณ 1 ชิ้นทุก 10 ม. + ข้องอลงตู้ 2', Math.ceil(Lr/10) + 2, 'ชิ้น', 'ประมาณการ', PR.ctfit, 'ctfit'); }
+  add(SA, 'lug', 'หางปลา + ปลอกหด + ขันต่อปลายสาย', `${(nc + 1)*cabM.par} เส้น × 2 ปลาย`, (nc + 1)*cabM.par*2, 'จุด', '', PR.lug, 'lug');
+  const mon = iv.brand === 'Huawei' ? (n > 1 ? 'SmartLogger' : 'Smart Dongle') : 'Data logger';
+  add(SA, 'rs485', 'สายสัญญาณ RS485 ชีลด์ 2 คู่ตีเกลียว', `อินเวอร์เตอร์ ↔ ${mon}${S.cfg.zx !== '0' ? ' ↔ มิเตอร์ที่จุด CT' : ''} (ต่อแบบ daisy chain)`, (S.cfg.zx !== '0' ? Math.max(3, run.lenCt) : 0) + 5*n + 5, 'ม.', 'เดินแยกท่อจากสายกำลัง', PR.rs485, 'rs485');
+  add(SA, 'emt', 'ท่อ EMT 3/4″ ร้อยสายสัญญาณ (ยึดข้างราง)', 'แยกจากสายกำลังตามมาตรฐาน', (S.cfg.zx !== '0' ? Math.max(3, run.lenCt) : 0) + 5, 'ม.', '', PR.emt, 'emt');
+  sec.push(SA);
+  // กันไฟย้อน (Zero export): มิเตอร์ + CT 3 ตัวที่สายเมนแรงต่ำของตู้ MDB (ด้านแรงต่ำหม้อแปลง) — ขนาด CT ตามพิกัดเมน MDB
   const S5 = {t:'5. ระบบควบคุม กราวด์ และป้องกัน', items:[]};
-  const It = I1*n;
-  const ctP = It > 80 ? 3*PR.ct : 0;
-  if (iv.brand === 'Huawei'){
-    add(S5, 'mon', n > 1 ? 'SmartLogger3000A' : 'Smart Dongle WLAN-FE', 'ระบบติดตามผล FusionSolar', 1, 'ชุด', '', n > 1 ? PR.hlogger : PR.hdongle, n > 1 ? 'hlogger' : 'hdongle');
-    add(S5, 'meter', 'Smart Power Sensor DTSU666-H', 'กันไฟย้อน (Zero export)' + (It > 80 ? ` + CT ${brk(It*1.25)}/5 A × 3` : ''), 1, 'ชุด', '', PR.hmeter + ctP, 'hmeter' + (ctP ? '+ct' : ''));
-  } else {
-    add(S5, 'mon', 'Data logger / WiFi stick', 'ระบบติดตามผล', n > 1 ? 1 : n, 'ชุด', '', n > 1 ? PR.slogger : PR.sstick, n > 1 ? 'slogger' : 'sstick');
-    add(S5, 'meter', 'Smart meter 3 เฟส', 'กันไฟย้อน (Zero export)' + (It > 80 ? ` + CT ${brk(It*1.25)}/5 A × 3` : ''), 1, 'ชุด', '', PR.smeter + ctP, 'smeter' + (ctP ? '+ct' : ''));
-  }
+  if (iv.brand === 'Huawei') add(S5, 'mon', n > 1 ? 'SmartLogger3000A' : 'Smart Dongle WLAN-FE', 'ระบบติดตามผล FusionSolar', 1, 'ชุด', '', n > 1 ? PR.hlogger : PR.hdongle, n > 1 ? 'hlogger' : 'hdongle');
+  else add(S5, 'mon', 'Data logger / WiFi stick', 'ระบบติดตามผล', n > 1 ? 1 : n, 'ชุด', '', n > 1 ? PR.slogger : PR.sstick, n > 1 ? 'slogger' : 'sstick');
+  if (iv.opt) add(S1, 'opt', 'Power Optimizer (SolarEdge)', `1 ตัวต่อแผง · รุ่นตามกำลังแผง ${mod.wp} W (ตรวจตารางเลือกรุ่นของ SolarEdge)`, o.N, 'ตัว', 'ประมาณการ', window.OPT_THB, 'opt');
+  if (S.cfg.zx !== '0'){ const SZ = {t:'ระบบกันไฟย้อน (Zero Export) — CT ด้านแรงต่ำ', items:[]};
+    const mA = +S.cfg.mdbA > 0 ? +S.cfg.mdbA : Math.max(250, brk(It*1.25*2)), ctA = window.CT_STD.find(x => x >= mA) || window.CT_STD.at(-1), p3 = iv.ph === 3 || It > 32;
+    add(SZ, 'meter', iv.brand === 'Huawei' ? 'Smart Power Sensor DTSU666-H' : `Smart meter ${p3 ? '3 เฟส' : '1 เฟส'} (${iv.brand || 'ตามยี่ห้ออินเวอร์เตอร์'})`, 'วัดไฟซื้อ/ขายที่เมน ส่งค่าให้อินเวอร์เตอร์ลดกำลังไม่ให้ไหลย้อน', 1, 'ชุด', '', iv.brand === 'Huawei' ? PR.hmeter : PR.smeter, iv.brand === 'Huawei' ? 'hmeter' : 'smeter');
+    add(SZ, 'ct3', `CT แรงต่ำ ${ctA}/5 A Class 1`, `ครอบสายเมน${+S.cfg.mdbA > 0 ? ` (เมน MDB ${S.cfg.mdbA} AT)` : ' — ตั้งพิกัดเมน MDB ในแท็บ 2'} ตำแหน่งตามหมุด CT`, p3 ? 3 : 1, 'ตัว', '', PR.ct1*(ctA > 600 ? 2 : 1), 'ct|' + ctA);
+    add(SZ, 'ctsec', 'สายวงจรรอง CT + สายวัดแรงดัน 2.5 mm²', 'CT/ฟิวส์ → มิเตอร์', 20, 'ม.', '', PR.ctsec, 'ctsec');
+    add(SZ, 'cttb', 'เทอร์มินัลลัดวงจร CT + ฟิวส์วงจรแรงดัน + กล่องมิเตอร์', '', 1, 'ชุด', '', PR.cttb, 'cttb');
+    sec.push(SZ); }
+  if (S.cfg.conn === 'mv'){ const SM = {t:`งานระบบจำหน่ายแรงสูง ${S.cfg.mvKv || 22} kV`, items:[]};
+    add(SM, 'mv', `ปักเสา คอร. + พาดสาย ${S.cfg.mvKv || 22} kV + อุปกรณ์ตัดตอน/ล่อฟ้าแรงสูง`, 'งบประมาณ 300,000–400,000 บาท ตามระยะและจำนวนเสา (ขอราคาผู้รับเหมาแรงสูง)', 1, 'งาน', 'ประมาณการ', +S.cfg.mvBudget || PR.mv, 'mv');
+    sec.push(SM); }
   add(S5, 'rod', 'หลักดิน (Ground rod)', 'ทองแดง 5/8" × 10 ft + กล่องตรวจ', 2 + Math.ceil(n/2), 'ชุด', 'ค่าดิน ≤ 5 Ω');
   add(S5, 'gw', 'สายกราวด์โครงสร้าง / อุปกรณ์', 'THW-G (สีเขียว) 1×6–16 mm²', o.areas.reduce((s,L) => s + L.per*0.6, 0) + c.dpv*1.2 + 20, 'ม.', 'ประมาณการ');
   add(S5, 'lbl', 'ป้ายเตือนและป้ายระบบ', 'ตามข้อกำหนดการไฟฟ้า', 1, 'ชุด');
@@ -907,11 +946,11 @@ function newArea(kind, pts, ot){
   const mt = S.areas.find(a => a.kind === 'pv')?.mount || 'metal', M = MOUNT[mt];
   return {id:uid(), kind, name:'อาคาร '+k, pts, mount:mt, tilt:M.tilt, orient:M.orient, rows:M.rows, setback:M.setback, face:'auto', faceDeg:180, height:M.height, walk:M.walk, sun:M.sun};
 }
-map.on('click', e => { if (pasting){ pasteAt([e.latlng.lat, e.latlng.lng]); return; } if (picking){ setPin([e.latlng.lat, e.latlng.lng]); return; } if (!drawing || drawOpt.aim) return; addPt([e.latlng.lat, e.latlng.lng]); });
+map.on('click', e => { if (pasting){ pasteAt([e.latlng.lat, e.latlng.lng]); return; } if (picking){ (pickKind === 'inv' ? setPin : setElec)([e.latlng.lat, e.latlng.lng]); return; } if (!drawing || drawOpt.aim) return; addPt([e.latlng.lat, e.latlng.lng]); });
 // จุดติดตั้งอินเวอร์เตอร์: กดปุ่ม 📍 แล้วแตะแผนที่ (ลากหมุดเพื่อปรับได้) — กรอบสีม่วง = ขนาดพื้นที่ติดตั้งจากแท็บ 4 หมุนตามขอบอาคาร
-let picking = false, pinMk = {}, pinFor = null;
+let picking = false, pinMk = {}, pinFor = null, pickKind = 'inv';
 const gPin = L.layerGroup().addTo(map);
-function pickPin(forId = null){ if (drawing) endDraw(); if (pasting) stopPaste(); picking = true; pinFor = forId; document.body.classList.add('picking');
+function pickPin(forId = null){ if (drawing) endDraw(); if (pasting) stopPaste(); picking = true; pickKind = 'inv'; pinFor = forId; document.body.classList.add('picking');
   const pv = S.areas.filter(a => a.kind === 'pv' && a.pts.length >= 3);   // ซูมเข้าหาอาคารก่อน จะได้แตะแม่น
   if (pv.length && map.getZoom() < 18) map.fitBounds(L.polygon(pv.flatMap(a => a.pts)).getBounds(), {padding:[60,60], maxZoom:20, animate:false});
   const nm = forId && S.areas.find(a => a.id === forId)?.name;
@@ -950,8 +989,37 @@ function drawPin(){ gPin.clearLayers(); pinMk = {};
       L.polyline([p.corners[0], p.corners[1]], {color:'#fff', weight:3, dashArray:'3 3', interactive:false}).addTo(gPin); }   // เส้นขาว = ด้านหน้า (ทางเข้า/ที่ยืนใช้งาน)
     const mk = pinMk[id] = L.marker(pin, {draggable:true, autoPan:true, title:'จุดติดตั้งอินเวอร์เตอร์ — แตะเพื่อหมุน/ย้าย · ลากเพื่อย้าย', icon:L.divIcon({className:'pinv' + (x.far != null ? ' far' : ''), html:`<span>${x.lab}</span><i></i>`, iconSize:[48,34], iconAnchor:[24,34]})}).addTo(gPin);
     mk.on('dragend', e => { const q = e.target.getLatLng(); setPin([q.lat, q.lng], id); });
-    mk.bindPopup(pop); } }
-$('#pinBtn').onclick = () => picking ? (picking = false, pinFor = null, document.body.classList.remove('picking'), $('#hint').classList.add('hide')) : pickPin();
+    mk.bindPopup(pop); }
+  drawElec(); }
+// ห้องไฟฟ้า (ตู้ MDB เดิม) และจุด CT: หมุดระดับโครงการ — คิดระยะสาย AC/รางเคเบิล (จากจุด INV ทุกอาคาร) และสาย RS485 ไปมิเตอร์
+const endPick = () => { picking = false; pinFor = null; pickKind = 'inv'; document.body.classList.remove('picking'); $('#hint').classList.add('hide'); };
+function pickElec(kind){ if (drawing) endDraw(); if (pasting) stopPaste(); picking = true; pickKind = kind; pinFor = null; document.body.classList.add('picking');
+  $('#hint').textContent = kind === 'mdb' ? 'แตะแผนที่ตรงห้องไฟฟ้า / ตู้ MDB เดิม — ระบบคิดระยะสาย AC + รางเคเบิลจากจุด INV มาที่นี่'
+    : 'แตะแผนที่ตรงจุดติดตั้ง CT (สายเมนแรงต่ำของตู้ MDB / ด้านแรงต่ำหม้อแปลง) — ใช้คิดสาย RS485 ไปมิเตอร์'; $('#hint').classList.remove('hide'); }
+const acSumAny = () => R?.acSum || R?.groups?.find(g => g.acSum)?.acSum;
+function setElec(ll){ const k = pickKind; endPick();
+  if (k === 'mdb') S.mdb = ll; else S.ctPin = ll;
+  compute(); renderForms(); const a = acSumAny();
+  toast(k === 'mdb' ? `วางห้องไฟฟ้าแล้ว${a ? ` — สาย AC ${fmt(a.len,1)} ม. · CV ${a.mm} mm²${a.par > 1 ? ` × ${a.par}` : ''}${a.tray ? ` · ราง ${a.tray}×100` : ''}` : ''} (ดู BOQ หัวข้อ "ระบบสาย AC → ตู้ MDB เดิม")` : 'วางจุด CT แล้ว — คิดสาย RS485 จากจุด INV ถึง CT'); }
+const ELEC_C = '#e8590c';
+function drawElec(){ const gs = R?.groups || (R ? [R] : []);
+  for (const g of gs){ const r = g.acRun, s = g.acSum; if (!r?.pts) continue;
+    L.polyline(r.pts, {color:ELEC_C, weight:4, dashArray:'8 6', opacity:0.9}).addTo(gPin)
+      .bindTooltip(`${g.a?.name && R.groups ? esc(g.a.name) + ': ' : ''}สาย AC ${fmt(r.len,1)} ม.${s ? ` · CV ${s.mm} mm²${s.par > 1 ? ` ×${s.par}` : ''}${s.tray ? ` · ราง ${s.tray}×100 มม.` : ''}` : ''}`, {sticky:true}); }
+  const mk = (ll, cls, lab, tip, onEnd, pop) => { const m = L.marker(ll, {draggable:true, autoPan:true, title:tip, icon:L.divIcon({className:'pinv ' + cls, html:`<span>${lab}</span><i></i>`, iconSize:[54,34], iconAnchor:[27,34]})}).addTo(gPin);
+    m.on('dragend', e => { const q = e.target.getLatLng(); onEnd([q.lat, q.lng]); }); m.bindPopup(pop); return m; };
+  if (S.mdb) mk(S.mdb, 'pmdb', 'MDB', 'ห้องไฟฟ้า / ตู้ MDB เดิม — แตะดูข้อมูล · ลากเพื่อย้าย', ll => { S.mdb = ll; compute(); renderForms(); }, () => { const d = document.createElement('div'), a = acSumAny();
+    d.innerHTML = `<b>ห้องไฟฟ้า / ตู้ MDB เดิม</b><br>${a ? `ระยะเดินสาย ${fmt(a.len,1)} ม. · CV ${a.mm} mm²${a.par > 1 ? ` × ${a.par} ชุด` : ''} · เบรกเกอร์ ${a.bt} AT${a.tray ? ` · ราง ${a.tray}×100 มม.` : ''}` : ''}
+      <div class="pinbar">${S.cfg.zx !== '0' ? `<button data-ct>${S.ctPin ? 'ย้าย' : 'วาง'}จุด CT</button>` : ''}<button data-mv>✥ ย้าย</button><button data-del class="b-ex">ลบ</button></div>`;
+    d.querySelector('[data-ct]')?.addEventListener('click', () => { map.closePopup(); pickElec('ct'); });
+    d.querySelector('[data-mv]').onclick = () => { map.closePopup(); pickElec('mdb'); };
+    d.querySelector('[data-del]').onclick = () => { delete S.mdb; delete S.ctPin; map.closePopup(); compute(); renderForms(); toast('ลบหมุดห้องไฟฟ้าแล้ว — ใช้ระยะ INV → MDB ในแท็บ 2'); }; return d; });
+  if (S.mdb && S.ctPin && S.cfg.zx !== '0') mk(S.ctPin, 'pct', 'CT', 'จุดติดตั้ง CT ด้านแรงต่ำ — ลากเพื่อย้าย', ll => { S.ctPin = ll; compute(); }, () => { const d = document.createElement('div');
+    d.innerHTML = `<b>จุดติดตั้ง CT (ด้านแรงต่ำ)</b><br>มิเตอร์กันไฟย้อนวัดค่าที่นี่ · สาย RS485 เดินถึงจุด INV<div class="pinbar"><button data-del class="b-ex">ลบ (ใช้ตำแหน่ง MDB)</button></div>`;
+    d.querySelector('[data-del]').onclick = () => { delete S.ctPin; map.closePopup(); compute(); }; return d; });
+  $('#mdbBtn').textContent = S.mdb ? '🔌 ย้ายห้องไฟฟ้า' : '🔌 ห้องไฟฟ้า MDB'; }
+$('#mdbBtn').onclick = () => picking ? endPick() : pickElec('mdb');
+$('#pinBtn').onclick = () => picking ? endPick() : pickPin();
 // ย้อนกลับการแก้ไขจุดของพื้นที่ (ลาก / เพิ่ม / ลบจุด)
 const hist = [];
 function pushHist(a){ hist.push({id:a.id, pts:a.pts.map(p => [...p])}); if (hist.length > 50) hist.shift(); $('#undoEdit').classList.remove('hide'); }
@@ -1134,7 +1202,11 @@ function renderForms(){
     ${num('cfg.dcac', c.dcac, 'DC/AC เป้าหมาย', '0.05')}
     ${num('cfg.limit', c.limit, 'จำกัดกำลัง kWp (0 = เต็มพื้นที่)', '1')}
     ${num('cfg.dpv', c.dpv, 'ระยะแผง → อินเวอร์เตอร์ (ม.)', '1')}
-    ${num('cfg.dac', c.dac, 'ระยะอินเวอร์เตอร์ → MDB (ม.)', '1')}
+    ${S.mdb ? `<div class="full note">ระยะสาย AC → ตู้ MDB เดิม คิดจากหมุด 🔌 ห้องไฟฟ้า${R?.acSum ? ` ≈ ${fmt(R.acSum.len,1)} ม.` : ''} (ย้ายหมุดที่แท็บ 1)</div>` : num('cfg.dac', c.dac, 'ระยะอินเวอร์เตอร์ → MDB (ม.) — หรือวางหมุด 🔌 ห้องไฟฟ้า แท็บ 1', '1')}
+    ${sel('cfg.conn', c.conn, 'จุดเชื่อมต่อการไฟฟ้า', [['lv','แรงต่ำ — ต่อเข้าตู้ MDB เดิม'],['mv','แรงสูง — ปักเสา/พาดสายแรงสูงเพิ่ม']])}
+    ${c.conn === 'mv' ? sel('cfg.mvKv', c.mvKv, 'ระดับแรงดัน', [['22','22 kV (กฟภ./กฟน.)'],['24','24 kV (กฟน.)'],['33','33 kV (กฟภ.)']]) + num('cfg.mvBudget', c.mvBudget, 'งบงานแรงสูง (บาท) 300,000–400,000', '10000') : ''}
+    ${sel('cfg.zx', c.zx, 'กันไฟย้อน (Zero export)', [['1','มี — มิเตอร์ + CT ด้านแรงต่ำ'],['0','ไม่มี']])}
+    ${c.zx !== '0' ? num('cfg.mdbA', c.mdbA, 'พิกัดเมนเบรกเกอร์ MDB เดิม (AT, 0 = ประมาณให้)', '50') : ''}
     ${num('cfg.yield', c.yield, 'ผลผลิต kWh/kWp/ปี', '10')}
     ${num('cfg.tmin', c.tmin, 'อุณหภูมิต่ำสุด (°C)', '1')}
     ${num('cfg.tcell', c.tcell, 'อุณหภูมิเซลล์สูงสุด (°C)', '1')}
@@ -1178,7 +1250,7 @@ document.addEventListener('change', e => {
   const el = e.target, p = el.dataset?.p; if (!p) return;
   let v = el.value; if (el.type === 'number'){ v = parseFloat(v); if (!isFinite(v)) return; }
   const [root, k1, k2] = p.split('.'); let structural = false;
-  if (root === 'cfg'){ S.cfg[k1] = k1 === 'ph' ? +v : v; if (k1 === 'brand' || k1 === 'ph'){ S.cfg.inv = 'auto'; } structural = ['mod','inv','brand','ph','split'].includes(k1); }
+  if (root === 'cfg'){ S.cfg[k1] = k1 === 'ph' ? +v : v; if (k1 === 'brand' || k1 === 'ph'){ S.cfg.inv = 'auto'; } structural = ['mod','inv','brand','ph','split','conn','zx'].includes(k1); }
   else if (root === 'cmod') S.cmod[k1] = v;
   else if (root === 'cinv') S.cinv[k1] = v;
   else if (root === 'area'){ const a = S.areas.find(x => x.id === k1); if (!a) return; a[k2] = v;
@@ -1560,7 +1632,7 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.9.0';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.10.0';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
 const reloadApp = async () => {
