@@ -1605,7 +1605,7 @@ $('#priceBook').onclick = () => { const n = Object.keys(BOOK).length;
     <p class="tools wrap"><button onclick="this.closest('dialog').close()">ปิด</button>${n ? '<button class="b-del" id="bookClear">ล้างราคาที่จำไว้</button>' : ''}</p>`);
   const b = document.getElementById('bookClear'); if (b) b.onclick = () => { if (!confirm('ล้างราคาที่จำไว้ทั้งหมด แล้วกลับไปใช้ราคาอ้างอิง?')) return; BOOK = {}; saveBook(); $('#dlg').close(); renderBoq(); toast('ล้างราคาที่จำไว้แล้ว'); }; };
 // ลายน้ำในทุกไฟล์ที่ส่งออก
-const WM = 'Design by วสันต์ J';
+const WM = 'Designed by Wasun J.';
 window.wmDraw = (g, w, h) => { const fs = Math.max(18, Math.round(Math.max(w, h)/32)); g.save(); g.beginPath(); g.rect(0, 0, w, h); g.clip();
   g.font = `700 ${fs}px Sarabun, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = fs/14; g.lineJoin = 'round'; g.fillStyle = 'rgba(255,255,255,.42)'; g.strokeStyle = 'rgba(11,29,58,.32)';
   const nx = 2, ny = Math.max(2, Math.round(h/w*3.2));
@@ -1784,7 +1784,7 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.13.4';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.13.5';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
 const reloadApp = async () => {
