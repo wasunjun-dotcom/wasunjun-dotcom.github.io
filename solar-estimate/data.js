@@ -287,6 +287,9 @@ window.OPTS = [
    ok:iv => iv.ph === 3 && iv.ac >= 12 && iv.ac <= 50, win:iv => ({min:8, max:iv.ac >= 50 ? 20 : 25, pw:20000})},
   {id:'h1300', brand:'Huawei',    name:'Huawei MERC-1300W-P', r:2, pw:1300, vin:125, isc:20, thb:2900, rsd:true,
    ok:iv => iv.ph === 3 && iv.ac >= 12 && iv.ac <= 50, win:iv => ({min:8, max:iv.ac >= 50 ? 20 : 25, pw:20000})},
+  // MERC-1600W-P รุ่นใหม่ล่าสุด: ยังไม่มี datasheet ในมือ — ค่า Vin/Isc/ช่วงสตริง/ราคา อิงจาก MERC-1300W-P (ชั่วคราว) แก้เมื่อได้ datasheet จริง
+  {id:'h1600', brand:'Huawei',    name:'Huawei MERC-1600W-P (สเปกเบื้องต้น)', r:2, pw:1600, vin:125, isc:20, thb:3300, rsd:true, tbc:true,
+   ok:iv => iv.ph === 3 && iv.ac >= 12 && iv.ac <= 50, win:iv => ({min:8, max:iv.ac >= 50 ? 20 : 25, pw:20000})},
   {id:'gsp600',brand:'Sungrow',   name:'Sungrow SP600S', r:1, pw:630, vin:80, isc:20, imp:16, thb:1700, rsd:true,
    ok:iv => iv.ac < 110, win:iv => iv.ph === 1 ? {min:8, max:25, pw:6600} : iv.ac <= 20 ? {min:6, max:35, pw:12500} : {min:12, max:35, pw:12500}},
   {id:'ep605', brand:'SolarEdge', name:'SolarEdge P605', r:1, pw:605, vin:65, isc:14, thb:2200, rsd:true,

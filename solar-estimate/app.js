@@ -507,6 +507,7 @@ function sizeOut(o, lim){
     if (s.ratio > 1.35) o.warn.push(`DC/AC = ${fmt(s.ratio,2)} สูง อาจเกิด clipping`);
     const op = optOf(s.iv), rs = rsdOf(s.iv);
     if (S.cfg.opt !== '0' && !op) o.warn.push(`ออปติไมเซอร์ที่เลือกใช้กับ ${s.iv.brand} ${s.iv.name} ไม่ได้ — ไม่ได้คิดออปติไมเซอร์`);
+    if (op?.tbc) o.warn.push(`${op.name}: ค่า Vin/Isc/ช่วงสตริง/ราคา เป็นค่าชั่วคราวอิง MERC-1300W-P — ตรวจกับ datasheet ก่อนยื่นราคา`);
     if (op) mlpeChk(op, mod).forEach(e => o.warn.push(`${op.name}: ${e} — เลือกรุ่นอื่น/อัตราส่วนอื่น`));
     if (op?.id === 'gsp600' && s.s > 28) o.warn.push(`Sungrow SP600S: สตริงละ ${s.s} ตัว > 28 → แรงดันหลังสั่งหยุดอาจเกิน 30 V (กฟน. ข้อ 4.13)`);
     if (S.cfg.rsd !== '0' && !op?.rsd && !rs) o.warn.push(`Rapid shutdown ที่เลือกใช้กับ ${s.iv.brand} ${s.iv.name} ไม่ได้`);
@@ -1672,7 +1673,7 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.11.0';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.11.1';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
 const reloadApp = async () => {

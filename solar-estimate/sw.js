@@ -1,5 +1,5 @@
 // cache เปลือกแอปให้เปิดได้ตอนออฟไลน์ (แผนที่ดาวเทียมต้องต่อเน็ต) — เปลี่ยนเลขเวอร์ชัน C ทุกครั้งที่แก้ไฟล์ (และ APP_VER ใน app.js)
-const C = 'pws-estimate-1.11.0';
+const C = 'pws-estimate-1.11.1';
 const FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './icon.svg',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css', 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',
   'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js', 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js'];
