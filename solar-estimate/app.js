@@ -433,6 +433,10 @@ function prodCalc(kwh){ const w = SUN_TH.map((g, i) => g*MDAYS[i]), sw = w.reduc
   const mon = w.map(x => kwh*x/sw), yrs = []; let cum = 0;
   for (let y = 1; y <= 30; y++){ const f = (1 - 0.01)*Math.pow(1 - 0.004, y - 1), e = kwh*f; cum += e; yrs.push({y, e, cum}); }
   return {mon, yrs}; }
+// หมายเหตุ PVsyst: ใส่ในทุกรายงาน (PDF, CSV, รูปผัง, ข้อมูลส่ง Claude, แท็บ 2)
+function pvNote(){ const rk = (R?.areas || []).filter(L => isRack(L.a) && L.mods.some(m => m.on)), gs = [...new Set(rk.map(L => fmt(L.rowGap, 2)))];
+  return 'ควรใช้โปรแกรม PVsyst ยืนยันผลการติดตั้งอีกครั้งก่อนติดตั้งจริง — ค่าพลังงานในเอกสารนี้เป็นค่าประมาณ'
+    + (gs.length ? ` และยังไม่ได้หักเงาบังระหว่างแถวแผง (ช่องว่างแถว ${gs.join(', ')} ม.)` : ''); }
 function prodHtml(kwh, kwp, print){ if (!kwh) return ''; const {mon, yrs} = prodCalc(kwh), mx = Math.max(...mon);
   const bars = mon.map((e, i) => `<div class="pm"><i style="height:${(e/mx*100).toFixed(0)}%"></i><b>${fmt(e/1000, 1)}</b><span>${MON_TH[i]}</span></div>`).join('');
   const pick = yrs.filter(r => [1, 5, 10, 15, 20, 25, 30].includes(r.y));
@@ -441,7 +445,7 @@ function prodHtml(kwh, kwp, print){ if (!kwh) return ''; const {mon, yrs} = prod
     <table class="ptab"><thead><tr><th>ปีที่</th>${pick.map(r => `<th>${r.y}</th>`).join('')}</tr></thead><tbody>
     <tr><th>kWh/ปี</th>${pick.map(r => `<td>${fmt(r.e)}</td>`).join('')}</tr>
     <tr><th>สะสม MWh</th>${pick.map(r => `<td>${fmt(r.cum/1000, 0)}</td>`).join('')}</tr></tbody></table>
-    <div class="pnote">รวม 30 ปี ≈ ${fmt(yrs[29].cum/1000, 0)} MWh · ปีที่ 30 เหลือ ${fmt(yrs[29].e/kwh*100, 1)}% · คิดแผงเสื่อมปีแรก 1% แล้วปีละ 0.4% (รับประกันกำลังผลิต 30 ปี แผง N-type) · กระจายรายเดือนตามแดดเฉลี่ยประเทศไทย ใช้ประเมินเบื้องต้น ค่าจริงยืนยันด้วย PVsyst</div></div>`; }
+    <div class="pnote">รวม 30 ปี ≈ ${fmt(yrs[29].cum/1000, 0)} MWh · ปีที่ 30 เหลือ ${fmt(yrs[29].e/kwh*100, 1)}% · คิดแผงเสื่อมปีแรก 1% แล้วปีละ 0.4% (รับประกันกำลังผลิต 30 ปี แผง N-type) · กระจายรายเดือนตามแดดเฉลี่ยประเทศไทย ใช้ประเมินเบื้องต้น</div><div class="pnote" style="font-weight:700;color:#92400e">หมายเหตุ: ${esc(pvNote())}</div></div>`; }
 
 const strTxt = s => s.sLo && s.sLo !== s.s ? `${s.sLo}–${s.s}` : `${s.s}`;
 
@@ -1610,6 +1614,7 @@ $('#csv').onclick = () => { const rows = boqRows(); if (!rows.length) return toa
   [['รวมต้นทุนทั้งหมด', T.cost], [`กำไรและค่าดำเนินการ ${T.mk}%`, T.sell - T.cost], [`ราคาขายก่อน VAT (${T.perWp.toFixed(2)} บาท/Wp)`, T.sell], [`VAT ${T.vat}%`, T.tax], ['ราคารวมทั้งสิ้น', T.grand]]
     .forEach(([a, b]) => lines.push(['', a, '', '', '', '', b, ''].map(q).join(',')));
   lines.push(q(`ราคาอ้างอิงตลาดโดยประมาณ ${window.PRICE_DATE} ไม่รวม VAT — ต้องขอใบเสนอราคาจริงก่อนยื่น`));
+  lines.push(q('หมายเหตุ: ' + pvNote()));
   download(fname('csv'), new Blob(['﻿' + lines.join('\r\n')], {type:'text/csv;charset=utf-8'})); };
 function summaryJson(){
   const r = R || {}, sys = r.sys;
@@ -1621,7 +1626,7 @@ function summaryJson(){
     obstacles:S.areas.filter(a => a.kind === 'ex').map(a => ({name:a.name, polygon_latlng:a.pts.map(p => [+p[0].toFixed(7), +p[1].toFixed(7)])})),
     boq:boqRows().map(s => ({section:s.t, subtotal_thb:s.sum, items:s.items.map(it => ({name:it.name, spec:it.spec, qty:it.qty, unit:it.unit, unit_price_thb:it.p, total_thb:it.sum, note:it.note}))})),
     cost_summary:(() => { const T = boqTotals(boqRows()); return {cost_thb:T.cost, markup_pct:T.mk, sell_ex_vat_thb:T.sell, thb_per_wp:+T.perWp.toFixed(2), vat_pct:T.vat, grand_total_thb:T.grand,
-      price_basis:`ราคาอ้างอิงตลาดโดยประมาณ ${window.PRICE_DATE} ไม่รวม VAT`}; })(), warnings:r.warn};
+      price_basis:`ราคาอ้างอิงตลาดโดยประมาณ ${window.PRICE_DATE} ไม่รวม VAT`}; })(), note:pvNote(), warnings:r.warn};
 }
 $('#claude').onclick = async () => { const t = 'ช่วยตรวจและประเมินราคาจากข้อมูลประเมินเบื้องต้นนี้ (Solar estimated by Wasun.j):\n' + JSON.stringify(summaryJson(), null, 1);
   try { await navigator.clipboard.writeText(t); toast('คัดลอกแล้ว — วางในแชท Claude ได้เลย'); }
@@ -1661,7 +1666,7 @@ async function layoutImage(){
     g.beginPath(); ll.forEach((p, i) => i ? g.lineTo(X(p), Y(p)) : g.moveTo(X(p), Y(p))); if (f.closed) g.closePath();
     g.strokeStyle = f.st[0]; g.lineWidth = f.k === 'walk' ? Math.max(3, 0.4/sat.mpp) : f.st[1]*1.5; g.setLineDash(f.st[2] ? f.st[2].split(' ').map(v => v*2) : []); g.stroke(); g.setLineDash([]); }
   // แถบล่าง: มาตราส่วน + คำอธิบายสัญลักษณ์ + ชื่อโครงการ
-  const keys = legendKeys(), CW = 510, cols = Math.max(1, Math.floor((ex.w - 20)/CW)), lgRows = Math.ceil(keys.length/cols), foot = 84 + lgRows*48;
+  const keys = legendKeys(), CW = 510, cols = Math.max(1, Math.floor((ex.w - 20)/CW)), lgRows = Math.ceil(keys.length/cols), foot = 124 + lgRows*48;
   const out = document.createElement('canvas'); out.width = ex.w; out.height = ex.h + foot; const o = out.getContext('2d');
   o.drawImage(cv, 0, 0, ex.w, ex.h, 0, 0, ex.w, ex.h);
   const gr = o.createLinearGradient(0, ex.h, ex.w, ex.h + foot); gr.addColorStop(0, '#0b1d3a'); gr.addColorStop(0.6, '#13386e'); gr.addColorStop(1, '#0e6e8c');
@@ -1671,6 +1676,7 @@ async function layoutImage(){
   keys.forEach((k, i) => { const x = 20 + (i % cols)*CW, y = ex.h + 36 + Math.floor(i/cols)*48;
     o.fillStyle = '#ffffff'; o.beginPath(); o.roundRect ? o.roundRect(x, y - 19, 38, 38, 8) : o.rect(x, y - 19, 38, 38); o.fill();
     if (imgs[i]) o.drawImage(imgs[i], x + 3, y - 16, 32, 32); o.fillStyle = '#fff'; o.fillText(EQ[k].name, x + 50, y, CW - 60); });
+  o.save(); o.font = '600 20px Sarabun, sans-serif'; o.fillStyle = '#ffe8a3'; o.fillText('หมายเหตุ: ' + pvNote(), 20, ex.h + foot - 70, ex.w - 40); o.restore();
   const mpp = sat.mpp, nice = [5,10,20,50,100,200,500].find(v => v/mpp > ex.w*0.12) || 500, bw = nice/mpp, yb = ex.h + foot - 30;
   o.fillStyle = '#e9c46a'; o.fillRect(20, yb - 4, bw, 8); o.fillStyle = '#fff'; o.fillText(`${nice} ม.`, 30 + bw, yb);
   o.textAlign = 'right'; o.fillText(`${S.name} · ${R?.N ? `${fmt(R.N)} แผง · ${fmt(R.kwp,2)} kWp` : ''} · ภาพ: Esri World Imagery`, ex.w - 20, yb); o.textAlign = 'left';
@@ -1703,6 +1709,7 @@ $('#report').onclick = async () => {
       <div><b>${sys.n}</b><span>${esc(sys.multi ? `อินเวอร์เตอร์ (${sys.list.length} อาคาร)` : sys.iv.name)}</span></div>
       <div><b>${fmt(r.kwh/1000,1)}</b><span>MWh/ปี โดยประมาณ</span></div>
       <div class="gold"><b>${fmt(T0.grand/1e6,2)}</b><span>ล้านบาท รวม VAT</span></div></div>
+    <p style="border:1.5px solid #d97706;background:#fff7e0;color:#7c2d12;border-radius:6px;padding:6px 10px;font-size:12px;font-weight:700;margin:8px 0">หมายเหตุ: ${esc(pvNote())}</p>
     <h2>สรุประบบ</h2><table class="rp-sum"><tbody>
     <tr><th>กำลังติดตั้ง</th><td>${fmt(r.kwp,2)} kWp (${fmt(r.N)} แผง × ${mod.wp} W, ${esc(mod.name)})</td></tr>
     <tr><th>อินเวอร์เตอร์</th><td>${esc(sys.iv.brand)} ${esc(invTxt(sys))} เครื่อง (${fmt(acKw(sys))} kW AC, DC/AC ${fmt(sys.ratio,2)})${sys.multi ? ' · ห้อง INV แยกตามอาคาร' : ''}</td></tr>
@@ -1721,6 +1728,7 @@ $('#report').onclick = async () => {
       .map(([a, b], j, arr) => `<tr${j === arr.length - 1 ? ' class="grand"' : ''}><th colspan="6" style="text-align:right">${a}</th><th style="text-align:right">${fmt(b)}</th></tr>`).join(''); })()}</tfoot></table>
     <p style="font-size:10px;color:#666">ราคาเป็นราคาตลาดโดยประมาณ ${esc(window.PRICE_DATE)} ไม่รวม VAT ใช้ประเมินงบเบื้องต้น ต้องขอใบเสนอราคาจากผู้จำหน่ายก่อนเสนอราคาจริง</p>
     <p style="font-size:10px;color:#666">เอกสารประเมินเบื้องต้นจากภาพดาวเทียม ระยะอาจคลาดเคลื่อน 0.5–2 ม. ต้องสำรวจหน้างาน ตรวจโครงสร้าง และออกแบบยืนยัน (PVsyst/แบบไฟฟ้า) ก่อนเสนอราคาจริง</p>
+    <p style="font-size:11px;color:#7c2d12;font-weight:700">หมายเหตุ: ${esc(pvNote())}</p>
     <div class="rp-foot">Solar estimated by Wasun.j</div>`;
   setTimeout(() => window.print(), 300);
 };
@@ -1767,7 +1775,7 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.13.2';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.13.3';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
 const reloadApp = async () => {
