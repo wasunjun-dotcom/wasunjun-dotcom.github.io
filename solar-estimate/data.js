@@ -33,8 +33,8 @@ window.INVERTERS = [
   {id:'g10',  brand:'Sungrow', name:'SG10RT',            ac:10,  ph:3, vmax:1100, vmin:160, vmpp:1000, mppt:2,  spm:1, isc:20},
   {id:'g20',  brand:'Sungrow', name:'SG20RT',            ac:20,  ph:3, vmax:1100, vmin:160, vmpp:1000, mppt:2,  spm:2, isc:32},
   {id:'g33',  brand:'Sungrow', name:'SG33CX-P2',         ac:33,  ph:3, vmax:1100, vmin:200, vmpp:1000, mppt:3,  spm:2, isc:40},
-  {id:'g50',  brand:'Sungrow', name:'SG50CX-P2',         ac:50,  ph:3, vmax:1100, vmin:200, vmpp:1000, mppt:5,  spm:2, isc:40},
-  {id:'g110', brand:'Sungrow', name:'SG110CX-P2',        ac:110, ph:3, vmax:1100, vmin:200, vmpp:1000, mppt:9,  spm:2, isc:40},
+  {id:'g50',  brand:'Sungrow', name:'SG50CX-P2',         ac:50,  ph:3, vmax:1100, vmin:160, vmpp:1000, mppt:4,  spm:2, isc:40},
+  {id:'g110', brand:'Sungrow', name:'SG110CX',           ac:110, ph:3, vmax:1100, vmin:200, vmpp:1000, mppt:9,  spm:2, isc:40},
   {id:'d5',   brand:'Deye',    name:'SUN-5K-G05',        ac:5,   ph:1, vmax:550,  vmin:80,  vmpp:500,  mppt:2,  spm:1, isc:20},
   {id:'d10',  brand:'Deye',    name:'SUN-10K-G05',       ac:10,  ph:3, vmax:1000, vmin:200, vmpp:850,  mppt:2,  spm:1, isc:20},
   {id:'d20',  brand:'Deye',    name:'SUN-20K-G05',       ac:20,  ph:3, vmax:1000, vmin:200, vmpp:850,  mppt:2,  spm:2, isc:40},
@@ -58,7 +58,7 @@ window.INV_DIM = {
   h5:[0.365,0.365,0.156], h6:[0.365,0.365,0.156], h10:[0.525,0.470,0.166], h20:[0.525,0.470,0.262],
   h30:[0.640,0.530,0.270], h50:[0.640,0.530,0.270], h100:[1.035,0.700,0.365],
   s6:[0.333,0.505,0.249], s10:[0.310,0.563,0.219], s30:[0.647,0.629,0.252], s50:[0.691,0.578,0.338], s110:[1.065,0.567,0.344],
-  g5:[0.410,0.270,0.150], g10:[0.370,0.480,0.195], g20:[0.370,0.480,0.195], g33:[0.702,0.595,0.310], g50:[0.782,0.645,0.310], g110:[1.051,0.660,0.362],
+  g5:[0.410,0.270,0.150], g10:[0.370,0.480,0.195], g20:[0.370,0.480,0.195], g33:[0.645,0.575,0.245], g50:[0.645,0.575,0.245], g110:[1.051,0.660,0.362],
   d5:[0.330,0.410,0.175], d10:[0.400,0.500,0.180], d20:[0.450,0.520,0.230], d50:[0.700,0.575,0.300], d110:[0.930,0.680,0.340],
   w6:[0.375,0.350,0.160], w10:[0.480,0.425,0.194], w20:[0.505,0.453,0.198], w50:[0.860,0.600,0.300], w110:[1.000,0.680,0.340],
   e5:[0.450,0.370,0.174], e10:[0.317,0.540,0.260], e17:[0.317,0.540,0.260], e25:[0.540,0.740,0.290], e33:[0.540,0.740,0.290],
@@ -271,5 +271,39 @@ window.PRICES = {
   ctsec:35,      // สายวงจรรอง CT 2.5 mm² ต่อเมตร
   cttb:1500,     // เทอร์มินัลลัดวงจร CT + ฟิวส์วงจรแรงดันมิเตอร์
   ct1:1200,      // CT แรงต่ำ /5 A ต่อตัว (≤ 600 A) — ใหญ่กว่า คิด ×2
-  mv:350000      // งานแรงสูง (ปักเสา/พาดสาย/อุปกรณ์ตัดตอน) งบประมาณ 300,000–400,000
+  mv:350000,     // งานแรงสูง (ปักเสา/พาดสาย/อุปกรณ์ตัดตอน) งบประมาณ 300,000–400,000
+  rcdb:{63:9500, 125:28000},   // RCD Type B 300 mA (≤63 A แบบ DIN / >63 A ELR+ZCT Type B)
+  rsdbtn:3500,   // สวิตช์หยุดฉุกเฉิน (Rapid shutdown initiator) + ป้าย
+  adcu:15000     // AndSolar ADCU-M0 gateway (≤30 สตริง/ตัว)
 };
+
+// ออปติไมเซอร์ (MLPE) — r = จำนวนแผงต่อ 1 ตัว (1:1 / 2:1), pw = กำลังเข้าสูงสุด (W), vin = แรงดันเข้าสูงสุด (V), isc = Isc แผงสูงสุด (A)
+// ok(iv) = ใช้กับอินเวอร์เตอร์รุ่นนี้ได้, win(iv) = จำนวนออปติไมเซอร์ต่อสตริง {min,max,pw: กำลังสูงสุดต่อสตริง W} (null = ใช้ช่วงแรงดันอินเวอร์เตอร์ตามปกติ)
+// อ้างอิง datasheet ในโฟลเดอร์ 1_Data: Huawei SUN2000-600W-P / MERC-1100,1300W-P, Sungrow SP600S Design Guide V1.1 (2023), SolarEdge P605/P1100/S1400, AndSolar AMCP
+window.OPTS = [
+  {id:'h600',  brand:'Huawei',    name:'Huawei SUN2000-600W-P', r:1, pw:600,  vin:80,  isc:14, thb:1900, rsd:true,
+   ok:iv => iv.ac <= 50, win:iv => iv.ph === 1 ? {min:4, max:25, pw:5000} : {min:6, max:iv.ac >= 30 ? 25 : 50, pw:10000}},
+  {id:'h1100', brand:'Huawei',    name:'Huawei MERC-1100W-P', r:2, pw:1100, vin:125, isc:20, thb:2600, rsd:true,
+   ok:iv => iv.ph === 3 && iv.ac >= 12 && iv.ac <= 50, win:iv => ({min:8, max:iv.ac >= 50 ? 20 : 25, pw:20000})},
+  {id:'h1300', brand:'Huawei',    name:'Huawei MERC-1300W-P', r:2, pw:1300, vin:125, isc:20, thb:2900, rsd:true,
+   ok:iv => iv.ph === 3 && iv.ac >= 12 && iv.ac <= 50, win:iv => ({min:8, max:iv.ac >= 50 ? 20 : 25, pw:20000})},
+  {id:'gsp600',brand:'Sungrow',   name:'Sungrow SP600S', r:1, pw:630, vin:80, isc:20, imp:16, thb:1700, rsd:true,
+   ok:iv => iv.ac < 110, win:iv => iv.ph === 1 ? {min:8, max:25, pw:6600} : iv.ac <= 20 ? {min:6, max:35, pw:12500} : {min:12, max:35, pw:12500}},
+  {id:'ep605', brand:'SolarEdge', name:'SolarEdge P605', r:1, pw:605, vin:65, isc:14, thb:2200, rsd:true,
+   ok:() => true, win:iv => iv.opt},
+  {id:'ep1100',brand:'SolarEdge', name:'SolarEdge P1100', r:2, pw:1100, vin:125, isc:14, thb:3000, rsd:true,
+   ok:iv => iv.ph === 3, win:iv => ({min:14, max:30, pw:13500})},
+  {id:'es1400',brand:'SolarEdge', name:'SolarEdge S1400', r:2, pw:1400, vin:125, isc:20, thb:3600, rsd:true,
+   ok:iv => iv.ph === 3, win:iv => ({min:14, max:30, pw:iv.ac >= 25 ? 18000 : 13500})},
+  {id:'at1',   brand:'*', name:'AndSolar AMCP600-750T1', r:1, pw:900, vin:80, isc:22, thb:1800, rsd:true, gw:'adcu',
+   ok:iv => !iv.opt, win:null},
+  {id:'at2',   brand:'*', name:'AndSolar AMCP1200-1500 (T2)', r:2, pw:1800, vin:130, isc:22, thb:2800, rsd:true, gw:'adcu',
+   ok:iv => !iv.opt, win:null}
+];
+// อุปกรณ์หยุดฉุกเฉินระดับแผง (Rapid shutdown, ไม่ optimize) — vin = แรงดันเข้าต่อ 1 ตัว (รวมทุกแผง), vin1 = ต่อ 1 ช่อง
+window.RSDS = [
+  {id:'sr20d', name:'Sungrow SR20D-M', r:2, vin:125, isc:30, imp:20, thb:1500, ok:iv => iv.brand === 'Sungrow' && iv.ph === 3 && iv.ac >= 25 && iv.ac < 110,
+   note:'สื่อสาร PLC กับ SG CX-P2 ในตัว (≤350 ม.) · ดับเหลือ 1 V/ตัว'},
+  {id:'hrsd',  name:'Hoymiles HRSD-2C', r:2, vin1:80, isc:15, thb:1500, ok:() => true,
+   tx:{name:'Hoymiles HRSD Transmitter (SunSpec PLC)', thb:9000}, note:'ใช้ได้ทุกยี่ห้อ ต้องมี Transmitter ต่ออินเวอร์เตอร์ · Isc แผงเกิน 15 A ใช้รุ่น 20/25 A'}
+];

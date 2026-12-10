@@ -7,7 +7,7 @@ const fmt = (n, d=0) => (+n || 0).toLocaleString('th-TH', {minimumFractionDigits
 const uid = () => Math.random().toString(36).slice(2, 9);
 const MODS = window.PV_MODULES, INVS = window.INVERTERS, MOUNT = window.MOUNTS;
 const DEF_CFG = {mod:'n620', brand:'Huawei', inv:'auto', ph:3, dcac:1.2, limit:0, tmin:10, tcell:70, yield:1350, dpv:30, dac:20,
-  conn:'lv', mvKv:'22', mvBudget:350000, zx:'1', mdbA:0};   // conn = เชื่อมต่อแรงต่ำ/แรงสูง, zx = กันไฟย้อน, mdbA = พิกัดเมนเบรกเกอร์ MDB เดิม (0 = ประมาณให้)
+  conn:'lv', mvKv:'22', mvBudget:350000, zx:'1', mdbA:0, opt:'0', rsd:'0', vstd:'1', util:'pea'};   // opt/rsd = ออปติไมเซอร์/Rapid shutdown, vstd = จำกัด Vmax ตาม กฟน./วสท., util = การไฟฟ้า   // conn = เชื่อมต่อแรงต่ำ/แรงสูง, zx = กันไฟย้อน, mdbA = พิกัดเมนเบรกเกอร์ MDB เดิม (0 = ประมาณให้)
 const DIRS = ['เหนือ','ตะวันออกเฉียงเหนือ','ตะวันออก','ตะวันออกเฉียงใต้','ใต้','ตะวันตกเฉียงใต้','ตะวันตก','ตะวันตกเฉียงเหนือ'];
 const dirName = d => DIRS[Math.round(((d % 360) + 360) % 360 / 45) % 8];
 
@@ -27,7 +27,7 @@ function save(){ clearTimeout(saveT); saveT = setTimeout(() => { const all = loa
 function toast(t){ const el = $('#toast'); el.textContent = t; el.classList.remove('hide'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.add('hide'), 2600); }
 
 const getMod = () => S.cfg.mod === 'custom' ? {id:'custom', name:`กำหนดเอง ${S.cmod.wp} W`, ...S.cmod} : (MODS.find(m => m.id === S.cfg.mod) || MODS[0]);
-const invList = () => S.cfg.inv === 'auto' ? INVS.filter(i => i.brand === S.cfg.brand && i.ph === +S.cfg.ph)
+const invList = () => S.cfg.inv === 'auto' ? (L => { const f = L.filter(i => ((S.cfg.opt || '0') === '0' || optOf(i)) && ((S.cfg.rsd || '0') === '0' || optOf(i)?.rsd || rsdOf(i))); return f.length ? f : L; })(INVS.filter(i => i.brand === S.cfg.brand && i.ph === +S.cfg.ph))
   : S.cfg.inv === 'custom' ? [{id:'custom', brand:'', ...S.cinv}] : INVS.filter(i => i.id === S.cfg.inv);
 
 /* ---------- geometry ---------- */
@@ -76,8 +76,25 @@ function applyCat(a, res){ if (a.kind !== 'pv' || a.mount === 'ground') return;
   else { const M = MOUNT[a.mount] || MOUNT.metal; RES_KEYS.forEach(k => delete a[k]); a.setback = M.setback; a.orient = M.orient; } }
 // ช่วงความยาวสตริงที่ใช้จัดกลุ่ม: จากอินเวอร์เตอร์ที่เลือก (อัตโนมัติ = รุ่นใหญ่สุดของยี่ห้อ/เฟสนั้น) → จำนวนแถวต่อกลุ่ม hmin–hmax (กลุ่มละ 2 แถว)
 // ช่วงความยาวสตริง (แผง) ของอินเวอร์เตอร์: ตามแรงดัน · SolarEdge = ตามจำนวนออปติไมเซอร์และกำลังต่อสตริง
-const sWin = (iv, mod, vocC, vmpC, vmpH) => iv.opt ? {smin:iv.opt.min, smax:Math.min(iv.opt.max, Math.floor(iv.opt.pw/mod.wp))}
-  : {smax:Math.min(Math.floor(iv.vmax/vocC), Math.floor(iv.vmpp/vmpC)), smin:Math.ceil(iv.vmin/vmpH)};
+// ออปติไมเซอร์ที่ใช้กับอินเวอร์เตอร์รุ่นนี้ (SolarEdge ต้องมีเสมอ → ค่าเริ่มต้น P605 1:1)
+function optOf(iv){ if (!iv) return null; const L = (window.OPTS || []).filter(o => (o.brand === iv.brand || o.brand === '*') && o.ok(iv));
+  return L.find(o => o.id === S.cfg.opt) || (iv.opt ? L.find(o => o.brand === 'SolarEdge' && o.r === 1) || null : null); }
+const rsdOf = iv => { const r = (window.RSDS || []).find(x => x.id === S.cfg.rsd); return r && iv && r.ok(iv) && !optOf(iv)?.rsd ? r : null; };
+// แรงดันสูงสุดระบบ PV: Voc(STC) × M × 1.06 ≤ 600 V บ้านอยู่อาศัย / 1,000 V อาคารอื่น (กฟน. 10A4-0890 ข้อ 4.1–4.2)
+const vLim = () => S.cfg.vstd === '0' ? 0 : isRes() ? 600 : 1000;
+const sWin = (iv, mod, vocC, vmpC, vmpH) => { const o = optOf(iv), w = o?.win?.(iv), vl = vLim();
+  if (w) return {smin:w.min*o.r - (o.r - 1), smax:Math.min(w.max*o.r, Math.floor(w.pw/mod.wp))};
+  return {smax:Math.min(Math.floor(iv.vmax/vocC), Math.floor(iv.vmpp/vmpC), vl ? Math.floor(vl/(mod.voc*1.06)) : 999), smin:Math.ceil(iv.vmin/vmpH)}; };
+// ตรวจแผงกับออปติไมเซอร์ / RSD: กำลัง, Voc ตอนเย็น, Isc, Imp
+function mlpeChk(d, mod){ if (!d) return []; const k = 1 + mod.tc/100*(S.cfg.tmin-25), e = [], r = d.r || 1, voc = mod.voc*k;
+  if (d.pw && mod.wp*r > d.pw) e.push(`กำลังแผง ${r > 1 ? r + '×' : ''}${mod.wp} W เกินพิกัด ${d.pw} W`);
+  if (d.vin && voc*r > d.vin) e.push(`Voc ตอนเย็น ${r > 1 ? r + '×' : ''}${fmt(voc,1)} = ${fmt(voc*r,1)} V เกิน ${d.vin} V`);
+  if (d.vin1 && voc > d.vin1) e.push(`Voc ตอนเย็น ${fmt(voc,1)} V เกิน ${d.vin1} V/ช่อง`);
+  if (d.isc && mod.isc > d.isc) e.push(`Isc แผง ${mod.isc} A เกิน ${d.isc} A`);
+  if (d.imp && mod.imp > d.imp) e.push(`Imp แผง ${mod.imp} A เกิน ${d.imp} A`);
+  return e; }
+// จำนวนออปติไมเซอร์/RSD ต่อระบบ: 2:1 = ปัดขึ้นต่อสตริง
+const mlpeN = (sys, r) => r === 1 ? (sys.lens ? sys.lens.reduce((s, l) => s + l, 0) : sys.st*sys.s) : (sys.lens ? sys.lens.reduce((s, l) => s + Math.ceil(l/r), 0) : sys.st*Math.ceil(sys.s/r));
 function stringWindow(mod){
   const c = S.cfg, k = 1 + mod.tc/100*(c.tmin-25), vocC = mod.voc*k, vmpC = mod.vmp*k, vmpH = mod.vmp*(1 + mod.tc/100*(c.tcell-25));
   const list = invList(); if (!list.length) return null;
@@ -487,7 +504,13 @@ function sizeOut(o, lim){
     const cut = N - used;
     if (cut > 0) o.warn.push(`ตัดแผงออก ${cut} แผงให้ลงสตริงพอดี (สตริงละ ${strTxt(s)} แผง)`);
     if (!s.iscOk) o.warn.push(`กระแสต่อ MPPT ${fmt(s.perMppt*mod.isc,1)} A เกินพิกัด ${s.iv.isc} A — ตรวจสอบรุ่นอินเวอร์เตอร์`);
-    if (s.ratio > 1.35) o.warn.push(`DC/AC = ${fmt(s.ratio,2)} สูง อาจเกิด clipping`); }
+    if (s.ratio > 1.35) o.warn.push(`DC/AC = ${fmt(s.ratio,2)} สูง อาจเกิด clipping`);
+    const op = optOf(s.iv), rs = rsdOf(s.iv);
+    if (S.cfg.opt !== '0' && !op) o.warn.push(`ออปติไมเซอร์ที่เลือกใช้กับ ${s.iv.brand} ${s.iv.name} ไม่ได้ — ไม่ได้คิดออปติไมเซอร์`);
+    if (op) mlpeChk(op, mod).forEach(e => o.warn.push(`${op.name}: ${e} — เลือกรุ่นอื่น/อัตราส่วนอื่น`));
+    if (op?.id === 'gsp600' && s.s > 28) o.warn.push(`Sungrow SP600S: สตริงละ ${s.s} ตัว > 28 → แรงดันหลังสั่งหยุดอาจเกิน 30 V (กฟน. ข้อ 4.13)`);
+    if (S.cfg.rsd !== '0' && !op?.rsd && !rs) o.warn.push(`Rapid shutdown ที่เลือกใช้กับ ${s.iv.brand} ${s.iv.name} ไม่ได้`);
+    if (rs) mlpeChk(rs, mod).forEach(e => o.warn.push(`${rs.name}: ${e}`)); }
 }
 // จุดตั้งต้นของ INV: กึ่งกลางขอบด้านใต้สุด (ยาว ≥ 2 ม.) ของอาคารแรก ห่างผนัง 1 ม. ออกนอก (หรือเข้าใน ถ้าเป็นห้องในอาคาร)
 function autoPin(o, inside){ const A = o.areas?.[0]; if (!A?.poly || !o.P) return null; const pl = A.poly;
@@ -712,7 +735,17 @@ function makeBoq(o, part){
   const S5 = {t:'5. ระบบควบคุม กราวด์ และป้องกัน', items:[]};
   if (iv.brand === 'Huawei') add(S5, 'mon', n > 1 ? 'SmartLogger3000A' : 'Smart Dongle WLAN-FE', 'ระบบติดตามผล FusionSolar', 1, 'ชุด', '', n > 1 ? PR.hlogger : PR.hdongle, n > 1 ? 'hlogger' : 'hdongle');
   else add(S5, 'mon', 'Data logger / WiFi stick', 'ระบบติดตามผล', n > 1 ? 1 : n, 'ชุด', '', n > 1 ? PR.slogger : PR.sstick, n > 1 ? 'slogger' : 'sstick');
-  if (iv.opt) add(S1, 'opt', 'Power Optimizer (SolarEdge)', `1 ตัวต่อแผง · รุ่นตามกำลังแผง ${mod.wp} W (ตรวจตารางเลือกรุ่นของ SolarEdge)`, o.N, 'ตัว', 'ประมาณการ', window.OPT_THB, 'opt');
+  { const op = optOf(iv), rs = rsdOf(iv);
+    if (op || rs){ const SO = {t:op ? `ออปติไมเซอร์ระดับแผง (${op.r}:1)${op.rsd ? ' + Rapid shutdown' : ''}` : 'ระบบหยุดฉุกเฉินระดับแผง (Rapid shutdown)', items:[]};
+      if (op){ const q = mlpeN(sys, op.r);
+        add(SO, 'opt', op.name, `${op.r === 1 ? '1 ตัว/แผง' : '1 ตัว/2 แผง'} · ${op.pw} W, Vin ≤ ${op.vin} V, Isc ≤ ${op.isc} A · แผง ${mod.wp} W ${sys.st} สตริง`, q, 'ตัว', 'ประมาณการ', op.thb, 'opt|' + op.id);
+        if (op.gw) add(SO, 'adcu', 'AndSolar Gateway ADCU-M0', 'สื่อสาร HPLC กับออปติไมเซอร์ ≤ 30 สตริง/ตัว + ส่งข้อมูลขึ้นคลาวด์', Math.ceil(sys.st/30), 'ชุด', '', PR.adcu, 'adcu'); }
+      if (rs){ const q = mlpeN(sys, rs.r);
+        add(SO, 'rsd', rs.name, `1 ตัว/${rs.r} แผง · ${rs.note}`, q, 'ตัว', 'ประมาณการ', rs.thb, 'rsd|' + rs.id);
+        if (rs.tx) add(SO, 'rsdtx', rs.tx.name, 'ติดที่สาย DC ขาเข้าอินเวอร์เตอร์ 1 ชุด/เครื่อง', n, 'ชุด', '', rs.tx.thb, 'rsdtx|' + rs.id); }
+      if (rs || op?.rsd) add(SO, 'rsdbtn', 'สวิตช์หยุดฉุกเฉิน (Rapid shutdown initiator) + ป้าย', 'ติดใกล้ทางเข้าอาคารให้เจ้าหน้าที่ดับเพลิงเข้าถึงได้ · สายเหลือ ≤ 30 V ภายใน 10 วินาที (กฟน. 10A4-0890 ข้อ 4.13)', 1, 'ชุด', '', PR.rsdbtn, 'rsdbtn');
+      sec.push(SO); } }
+  if (S.cfg.util === 'mea') add(S4, 'rcdb', 'RCD Type B 300 mA ที่วงจรออกอินเวอร์เตอร์', `${iv.ph === 3 ? '4P' : '2P'} ${b1} A (IEC 62423) · inverter แบบ transformerless (กฟน. 10A4-0890 ข้อ 4.11)`, n, 'ตัว', '', b1 <= 63 ? PR.rcdb[63] : PR.rcdb[125], 'rcdb|' + b1);
   if (S.cfg.zx !== '0'){ const SZ = {t:'ระบบกันไฟย้อน (Zero Export) — CT ด้านแรงต่ำ', items:[]};
     const mA = +S.cfg.mdbA > 0 ? +S.cfg.mdbA : Math.max(250, brk(It*1.25*2)), ctA = window.CT_STD.find(x => x >= mA) || window.CT_STD.at(-1), p3 = iv.ph === 3 || It > 32;
     add(SZ, 'meter', iv.brand === 'Huawei' ? 'Smart Power Sensor DTSU666-H' : `Smart meter ${p3 ? '3 เฟส' : '1 เฟส'} (${iv.brand || 'ตามยี่ห้ออินเวอร์เตอร์'})`, 'วัดไฟซื้อ/ขายที่เมน ส่งค่าให้อินเวอร์เตอร์ลดกำลังไม่ให้ไหลย้อน', 1, 'ชุด', '', iv.brand === 'Huawei' ? PR.hmeter : PR.smeter, iv.brand === 'Huawei' ? 'hmeter' : 'smeter');
@@ -1198,6 +1231,13 @@ function renderForms(){
     ${sel('cfg.ph', c.ph, 'ระบบไฟ', [[3,'3 เฟส 400 V'],[1,'1 เฟส 230 V']])}
     <div class="full">${sel('cfg.inv', c.inv, 'รุ่นอินเวอร์เตอร์', invOpts)}</div>
     ${c.inv === 'custom' ? ['ac:AC (kW)','ph:เฟส (1/3)','vmax:Vdc max','vmin:MPPT ต่ำสุด','vmpp:MPPT สูงสุด','mppt:จำนวน MPPT','spm:สตริง/MPPT','isc:Isc max/MPPT (A)'].map(x => { const [k, t] = x.split(':'); return num('cinv.'+k, S.cinv[k], t); }).join('') : ''}
+    <div class="full">${sel('cfg.opt', c.opt || '0', 'ออปติไมเซอร์ (Optimizer)', [['0', c.brand === 'SolarEdge' ? 'ค่าเริ่มต้น — SolarEdge P605 (1:1)' : 'ไม่ใช้'],
+      ...(window.OPTS || []).filter(x => x.brand === c.brand || (x.brand === '*' && c.brand !== 'SolarEdge')).map(x => [x.id, `${x.name} · ${x.r}:1 · ≤${x.pw} W${x.r > 1 ? '/2 แผง' : ''}, Isc ≤${x.isc} A`])])}</div>
+    ${(() => { const op = (window.OPTS || []).find(x => x.id === c.opt) || (c.brand === 'SolarEdge' ? {rsd:true} : null);
+      return op?.rsd ? '<div class="full note">ออปติไมเซอร์มีฟังก์ชัน Rapid shutdown ระดับแผงในตัว — ไม่ต้องเลือก RSD แยก</div>'
+        : `<div class="full">${sel('cfg.rsd', c.rsd || '0', 'Rapid shutdown ระดับแผง (กฟน. ข้อ 4.13 แนะนำ)', [['0','ไม่ใช้'], ...(window.RSDS || []).map(x => [x.id, `${x.name} · 1 ตัว/${x.r} แผง${x.id === 'sr20d' ? ' (Sungrow SG CX-P2 เท่านั้น)' : ' (ทุกยี่ห้อ + Transmitter)'}`])])}</div>`; })()}
+    ${sel('cfg.util', c.util || 'pea', 'การไฟฟ้าในพื้นที่', [['pea','กฟภ. (PEA)'],['mea','กฟน. (MEA) — เพิ่ม RCD Type B']])}
+    ${sel('cfg.vstd', c.vstd || '1', 'จำกัดแรงดัน DC ระบบ', [['1', 'Voc×M×1.06 ≤ 600 V บ้าน / 1,000 V อาคารอื่น'],['0','ตามพิกัดอินเวอร์เตอร์เท่านั้น']])}
     ${pvCount() > 1 ? `<div class="full">${sel('cfg.split', c.split || 'per', `ห้องอินเวอร์เตอร์ (มี ${pvCount()} อาคาร)`, [['per','แยกตามอาคาร — อาคารละอินเวอร์เตอร์/ห้อง INV (แนะนำ)'],['one','รวมห้องเดียวทั้งโครงการ']])}</div>` : ''}
     ${num('cfg.dcac', c.dcac, 'DC/AC เป้าหมาย', '0.05')}
     ${num('cfg.limit', c.limit, 'จำกัดกำลัง kWp (0 = เต็มพื้นที่)', '1')}
@@ -1250,7 +1290,7 @@ document.addEventListener('change', e => {
   const el = e.target, p = el.dataset?.p; if (!p) return;
   let v = el.value; if (el.type === 'number'){ v = parseFloat(v); if (!isFinite(v)) return; }
   const [root, k1, k2] = p.split('.'); let structural = false;
-  if (root === 'cfg'){ S.cfg[k1] = k1 === 'ph' ? +v : v; if (k1 === 'brand' || k1 === 'ph'){ S.cfg.inv = 'auto'; } structural = ['mod','inv','brand','ph','split','conn','zx'].includes(k1); }
+  if (root === 'cfg'){ S.cfg[k1] = k1 === 'ph' ? +v : v; if (k1 === 'brand' || k1 === 'ph'){ S.cfg.inv = 'auto'; } if (k1 === 'brand') S.cfg.opt = '0'; structural = ['mod','inv','brand','ph','split','conn','zx','opt','rsd','vstd','util'].includes(k1); }
   else if (root === 'cmod') S.cmod[k1] = v;
   else if (root === 'cinv') S.cinv[k1] = v;
   else if (root === 'area'){ const a = S.areas.find(x => x.id === k1); if (!a) return; a[k2] = v;
@@ -1632,7 +1672,7 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.10.0';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.11.0';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
 const reloadApp = async () => {
