@@ -248,3 +248,6 @@ tfoot tr.grand td{background:var(--g-main);color:var(--gold-l);font-size:16px}
 #print .ptab td,#print .ptab th{text-align:left}
 .bldt .ptab td{text-align:left}
 .pitch{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 4px}.pitch button{padding:6px 12px;font-size:15px;border-radius:999px}.pitch button.on{background:#1f3a6b;color:#fff;border-color:#1f3a6b}.pitch small{flex-basis:100%;color:#64748b;font-size:13px}
+
+.mdbrow{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #e5e7eb}.mdbrow>i{width:14px;height:14px;border-radius:4px;flex:none}.mdbrow>span{flex:1;min-width:0}.mdbrow small{display:block;color:#64748b}
+.selbar .kw select{padding:6px;font-size:14px;font-weight:700}
