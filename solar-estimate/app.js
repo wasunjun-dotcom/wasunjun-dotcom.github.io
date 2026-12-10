@@ -7,7 +7,7 @@ const fmt = (n, d=0) => (+n || 0).toLocaleString('th-TH', {minimumFractionDigits
 const uid = () => Math.random().toString(36).slice(2, 9);
 const MODS = window.PV_MODULES, INVS = window.INVERTERS, MOUNT = window.MOUNTS;
 const DEF_CFG = {mod:'n620', brand:'Huawei', inv:'auto', ph:3, dcac:1.2, limit:0, tmin:10, tcell:70, yield:1350, dpv:30, dac:20,
-  conn:'lv', mvKv:'22', mvBudget:350000, zx:'1', mdbA:0, opt:'0', rsd:'0', vstd:'1', util:'pea'};   // opt/rsd = ออปติไมเซอร์/Rapid shutdown, vstd = จำกัด Vmax ตาม กฟน./วสท., util = การไฟฟ้า   // conn = เชื่อมต่อแรงต่ำ/แรงสูง, zx = กันไฟย้อน, mdbA = พิกัดเมนเบรกเกอร์ MDB เดิม (0 = ประมาณให้)
+  conn:'lv', mvKv:'22', mvBudget:350000, zx:'1', mdbA:0, opt:'0', rsd:'0', vstd:'1', util:'pea'};   // opt/rsd = ออปติไมเซอร์/Rapid shutdown, vstd = จำกัด Vmax ('1' วสท. 2568, 'mea' กฟน. 2559, '0' ไม่จำกัด), util = การไฟฟ้า   // conn = เชื่อมต่อแรงต่ำ/แรงสูง, zx = กันไฟย้อน, mdbA = พิกัดเมนเบรกเกอร์ MDB เดิม (0 = ประมาณให้)
 const DIRS = ['เหนือ','ตะวันออกเฉียงเหนือ','ตะวันออก','ตะวันออกเฉียงใต้','ใต้','ตะวันตกเฉียงใต้','ตะวันตก','ตะวันตกเฉียงเหนือ'];
 const dirName = d => DIRS[Math.round(((d % 360) + 360) % 360 / 45) % 8];
 
@@ -80,11 +80,15 @@ function applyCat(a, res){ if (a.kind !== 'pv' || a.mount === 'ground') return;
 function optOf(iv){ if (!iv) return null; const L = (window.OPTS || []).filter(o => (o.brand === iv.brand || o.brand === '*') && o.ok(iv));
   return L.find(o => o.id === S.cfg.opt) || (iv.opt ? L.find(o => o.brand === 'SolarEdge' && o.r === 1) || null : null); }
 const rsdOf = iv => { const r = (window.RSDS || []).find(x => x.id === S.cfg.rsd); return r && iv && r.ok(iv) && !optOf(iv)?.rsd ? r : null; };
-// แรงดันสูงสุดระบบ PV: Voc(STC) × M × 1.06 ≤ 600 V บ้านอยู่อาศัย / 1,000 V อาคารอื่น (กฟน. 10A4-0890 ข้อ 4.1–4.2)
-const vLim = () => S.cfg.vstd === '0' ? 0 : isRes() ? 600 : 1000;
+// แรงดันสูงสุดระบบ PV (Voc array ที่อุณหภูมิต่ำสุด):
+//  '1'   วสท. 022013-25 (2568) ข้อ 3.1 + 4.2: Voc + γv(Tmin−25)·M ≤ 1,000 V บ้านพักอาศัย / 1,500 V อาคารอื่น ลานจอดรถ พื้นดิน (solar farm) ทุ่นลอยน้ำ
+//  'mea' กฟน. 10A4-0890 (2559) ข้อ 4.1–4.2: Voc × M × 1.06 ≤ 600 V บ้าน / 1,000 V อาคารอื่น (ฉบับเก่า)
+//  '0'   ตามพิกัดอินเวอร์เตอร์เท่านั้น
+const vLim = () => S.cfg.vstd === '0' ? 0 : S.cfg.vstd === 'mea' ? (isRes() ? 600 : 1000) : (isRes() ? 1000 : 1500);
 const sWin = (iv, mod, vocC, vmpC, vmpH) => { const o = optOf(iv), w = o?.win?.(iv), vl = vLim();
   if (w) return {smin:w.min*o.r - (o.r - 1), smax:Math.min(w.max*o.r, Math.floor(w.pw/mod.wp))};
-  return {smax:Math.min(Math.floor(iv.vmax/vocC), Math.floor(iv.vmpp/vmpC), vl ? Math.floor(vl/(mod.voc*1.06)) : 999), smin:Math.ceil(iv.vmin/vmpH)}; };
+  const vS = S.cfg.vstd === 'mea' ? mod.voc*1.06 : vocC;
+  return {smax:Math.min(Math.floor(iv.vmax/vocC), Math.floor(iv.vmpp/vmpC), vl ? Math.floor(vl/vS) : 999), smin:Math.ceil(iv.vmin/vmpH)}; };
 // ตรวจแผงกับออปติไมเซอร์ / RSD: กำลัง, Voc ตอนเย็น, Isc, Imp
 function mlpeChk(d, mod){ if (!d) return []; const k = 1 + mod.tc/100*(S.cfg.tmin-25), e = [], r = d.r || 1, voc = mod.voc*k;
   if (d.pw && mod.wp*r > d.pw) e.push(`กำลังแผง ${r > 1 ? r + '×' : ''}${mod.wp} W เกินพิกัด ${d.pw} W`);
@@ -1238,7 +1242,7 @@ function renderForms(){
       return op?.rsd ? '<div class="full note">ออปติไมเซอร์มีฟังก์ชัน Rapid shutdown ระดับแผงในตัว — ไม่ต้องเลือก RSD แยก</div>'
         : `<div class="full">${sel('cfg.rsd', c.rsd || '0', 'Rapid shutdown ระดับแผง (กฟน. ข้อ 4.13 แนะนำ)', [['0','ไม่ใช้'], ...(window.RSDS || []).map(x => [x.id, `${x.name} · 1 ตัว/${x.r} แผง${x.id === 'sr20d' ? ' (Sungrow SG CX-P2 เท่านั้น)' : ' (ทุกยี่ห้อ + Transmitter)'}`])])}</div>`; })()}
     ${sel('cfg.util', c.util || 'pea', 'การไฟฟ้าในพื้นที่', [['pea','กฟภ. (PEA)'],['mea','กฟน. (MEA) — เพิ่ม RCD Type B']])}
-    ${sel('cfg.vstd', c.vstd || '1', 'จำกัดแรงดัน DC ระบบ', [['1', 'Voc×M×1.06 ≤ 600 V บ้าน / 1,000 V อาคารอื่น'],['0','ตามพิกัดอินเวอร์เตอร์เท่านั้น']])}
+    ${sel('cfg.vstd', c.vstd || '1', 'จำกัดแรงดัน DC ระบบ', [['1', 'วสท. 2568: ≤ 1,000 V บ้าน / 1,500 V อาคารอื่น·ฟาร์ม·ลอยน้ำ'],['mea','กฟน. 10A4-0890 (2559): ≤ 600 V บ้าน / 1,000 V อาคารอื่น'],['0','ตามพิกัดอินเวอร์เตอร์เท่านั้น']])}
     ${pvCount() > 1 ? `<div class="full">${sel('cfg.split', c.split || 'per', `ห้องอินเวอร์เตอร์ (มี ${pvCount()} อาคาร)`, [['per','แยกตามอาคาร — อาคารละอินเวอร์เตอร์/ห้อง INV (แนะนำ)'],['one','รวมห้องเดียวทั้งโครงการ']])}</div>` : ''}
     ${num('cfg.dcac', c.dcac, 'DC/AC เป้าหมาย', '0.05')}
     ${num('cfg.limit', c.limit, 'จำกัดกำลัง kWp (0 = เต็มพื้นที่)', '1')}
@@ -1673,7 +1677,7 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.11.1';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.11.2';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
 const reloadApp = async () => {
