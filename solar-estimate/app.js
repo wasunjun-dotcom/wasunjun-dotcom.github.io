@@ -963,15 +963,11 @@ const legendKeys = (extra = []) => { const k = []; if (S.areas.some(a => a.kind 
   return [...k, ...extra]; };
 let svgN = 0;   // id ของ gradient ต้องไม่ซ้ำ (ถ้าซ้ำกับ svg ที่ถูกซ่อน สีจะหาย)
 const legendHtml = keys => keys.map(k => `<span class="lg"><i>${EQ[k].svg.replaceAll(`g-${k}`, `g-${k}-${++svgN}`)}</i>${esc(EQ[k].name)}</span>`).join('');
-const legendCtl = L.control({position:'bottomleft'});
-legendCtl.onAdd = () => { const d = L.DomUtil.create('div', 'legend'); d.id = 'mapLegend'; L.DomEvent.disableClickPropagation(d);
-  d.addEventListener('click', () => d.classList.toggle('min')); return d; };
-legendCtl.addTo(map);
-function drawLegend(){ const d = $('#mapLegend'); if (!d) return; const k = legendKeys();
-  d.innerHTML = k.length ? `<b>สัญลักษณ์</b>${legendHtml(k)}` : ''; d.style.display = k.length ? '' : 'none';
+// แผนที่ (แท็บ 1) ไม่แสดงสัญลักษณ์ เพื่อไม่บังพื้นที่ — แสดงใต้ภาพ 3D (แท็บ 3) และในรายงานแทน
+function drawLegend(){
   const l3 = $('#d3legend'), k3 = legendKeys(R?.room ? roomKeys(R.room).filter(k => k !== 'clr') : R?.sys ? ['inv','mdb'] : []);
   if (l3){ l3.innerHTML = k3.length ? `<b>สัญลักษณ์</b>${legendHtml(k3)}` : '';
-    if (!l3.dataset.t){ l3.dataset.t = 1; l3.classList.toggle('min', innerWidth < 700); l3.style.cursor = 'pointer'; l3.addEventListener('click', () => l3.classList.toggle('min')); } } }
+    if (!l3.dataset.t){ l3.dataset.t = 1; l3.style.cursor = 'pointer'; l3.addEventListener('click', () => l3.classList.toggle('min')); } } }
 map.on('moveend', () => { const c = map.getCenter(); S.center = [c.lat, c.lng]; S.zoom = map.getZoom(); updateEarth(); save(); });
 function updateEarth(){ const c = map.getCenter(); $('#gearth').href = `https://earth.google.com/web/@${c.lat.toFixed(6)},${c.lng.toFixed(6)},30a,250d,35y,0h,0t,0r`; }
 
@@ -1776,7 +1772,7 @@ $('#report').onclick = async () => {
     </tbody></table>${bldTable(r, true)}${r.warn.map(w => `<p class="rp-warn">⚠ ${esc(w)}</p>`).join('')}
     <h2>ผลการผลิตไฟฟ้าโดยประมาณ</h2>${prodHtml(r.kwh, r.kwp, true)}
     ${img2 ? `<h2>ผังวางแผงบนภาพดาวเทียม</h2><img src="${img2}" alt="ผังวางแผง">` : ''}
-    ${img3 ? `<h2 class="pg">ภาพจำลอง 3 มิติ</h2><img src="${img3}" alt="ภาพ 3 มิติ"><div class="rp-legend">${legendHtml(legendKeys(RMr ? roomKeys(RMr).filter(k => k !== 'clr') : ['inv','mdb']))}</div>` : ''}
+    ${img3 ? `<h2 class="pg">ภาพจำลอง 3 มิติ</h2><img src="${img3}" alt="ภาพ 3 มิติ"><h3 class="rp-lgh">คำอธิบายสัญลักษณ์</h3><div class="rp-legend big">${legendHtml(legendKeys(RMr ? roomKeys(RMr).filter(k => k !== 'clr') : ['inv','mdb']))}</div>` : ''}
     ${roomHtml}
     <h2 class="pg">รายการอุปกรณ์และราคาประมาณการ (BOQ)</h2><table class="rp-boq"><thead><tr><th>#</th><th>รายการ</th><th>รายละเอียด</th><th>จำนวน</th><th>หน่วย</th><th>ราคา/หน่วย</th><th>รวม (บาท)</th></tr></thead><tbody>
     ${rows.map(s => `<tr class="sec"><th colspan="7">${esc(s.t)}</th></tr>` + s.items.map(it => `<tr><td>${++i}</td><td>${esc(it.name)}</td><td>${esc(it.spec)}${it.note ? ' · ' + esc(it.note) : ''}</td><td style="text-align:right">${fmt(it.qty, it.qty % 1 ? 1 : 0)}</td><td>${esc(it.unit)}</td><td style="text-align:right">${fmt(it.p)}</td><td style="text-align:right">${fmt(it.sum)}</td></tr>`).join('')
@@ -1832,7 +1828,7 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.14.0';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.14.1';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
 const reloadApp = async () => {
