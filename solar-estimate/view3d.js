@@ -121,7 +121,8 @@ window.V3 = (() => {
         o.scale.set(L.mw - 0.01, 1, L.ml - 0.01); o.updateMatrix(); inst.setMatrixAt(i, o.matrix); });
       scene.add(inst); modMesh = inst;
       // supports for ground / flat mounts
-      const legs = on.filter(m => { const L = Lmap[m.ai]; return L.a.mount !== 'metal' && m.i === 0; });
+      const legs = on.filter(m => { const L = Lmap[m.ai]; return L.a.mount !== 'metal'; }).flatMap(m => { const L = Lmap[m.ai], an = m.ang ?? L.ang, e = L.ml*0.4, p = s => ({ai:m.ai, z:m.z + s*e*Math.sin(L.t), c:[m.c[0] - s*e*Math.cos(L.t)*Math.sin(an), m.c[1] + s*e*Math.cos(L.t)*Math.cos(an)]});
+        return [...(m.i === 0 ? [p(-1)] : []), ...(m.i === L.n - 1 ? [p(1)] : [])]; });   // ขาหน้า + ขาหลัง
       if (legs.length){ const lg = new THREE.InstancedMesh(new THREE.BoxGeometry(0.06, 1, 0.06), new THREE.MeshStandardMaterial({color:0x9097a0, metalness:0.5}), legs.length);
         legs.forEach((m, i) => { const L = Lmap[m.ai], base = +L.a.height || 0, top = m.z - base; o.position.set(m.c[0], base + top/2, -m.c[1]); o.rotation.set(0, 0, 0); o.scale.set(1, top, 1); o.updateMatrix(); lg.setMatrixAt(i, o.matrix); });
         scene.add(lg); }

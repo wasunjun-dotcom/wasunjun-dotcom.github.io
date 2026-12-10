@@ -127,9 +127,9 @@ window.MDB_SIZE = [[250,0.8,1.8,0.4],[630,1.0,2.0,0.5],[1600,1.2,2.1,0.6],[99999
 window.MOUNTS = {
   metal:  {name:'หลังคาเมทัลชีท (ยึดแนบหลังคา)', tilt:5,  orient:'L', rows:1, setback:1.2, height:6, walk:0, sun:0,  lift:0.12,
            group:'string', sgap:0.5, ridge:'center', ridgeSb:1.2, wk:'1', life:'1', pipe:'1', tray:'1', guard:'1'},
-  flat:   {name:'ดาดฟ้าคอนกรีต (ขาตั้งเอียง)',     tilt:10, orient:'L', rows:1, setback:1.0, height:9, walk:0, sun:30, lift:0.25,
-           group:'grid', sgap:0.5, ridge:'none', ridgeSb:1.2, wk:'0', life:'0', pipe:'1', tray:'1', guard:'1'},
-  ground: {name:'พื้นดิน / Solar farm',            tilt:15, orient:'L', rows:2, setback:3.0, height:0, walk:0, sun:30, lift:0.6,
+  flat:   {name:'ดาดฟ้าคอนกรีต (ขาตั้งเอียง)',     tilt:14, orient:'P', rows:2, setback:1.0, height:9, walk:0, sun:45, lift:0.4, low:0.4, rgap:0.6,
+           group:'string', sgap:0.5, ridge:'none', ridgeSb:1.2, wk:'0', life:'0', pipe:'1', tray:'1', guard:'1'},
+  ground: {name:'พื้นดิน / Solar farm',            tilt:14, orient:'P', rows:2, setback:3.0, height:0, walk:0, sun:45, lift:0.4, low:0.4, rgap:0.6,
            group:'grid', sgap:0.5, ridge:'none', ridgeSb:0, wk:'0', life:'0', pipe:'0', tray:'0', guard:'0'}
 };
 // ข้อกำหนดงานเสริมบนหลังคา
