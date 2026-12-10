@@ -522,8 +522,15 @@ function sizeOut(o, lim){
     if (rs) mlpeChk(rs, mod).forEach(e => o.warn.push(`${rs.name}: ${e}`));
     // วสท. 2568 ข้อ 4.3.12: ระบบบนอาคารต้องมี rapid shutdown (ยกเว้นพื้นดิน ทุ่นลอยน้ำ โครงสร้างเปิดโล่งไม่ติดอาคาร เช่น ลานจอดรถ)
     if (S.cfg.vstd === '1' && !op?.rsd && !rs && !s.iv.micro && o.areas.some(L => L.a.mount !== 'ground' && L.mods.some(m => m.on)))
-      o.warn.push('วสท. 2568 ข้อ 4.3.12: ระบบติดบนอาคารต้องมี Rapid shutdown — นอกแนวแผง ≤ 30 V และในแนวแผง ≤ 80 V ภายใน 30 วินาที (ออปติไมเซอร์/RSD ระดับแผง หรือระบบ PV HCS ตาม UL 3741) + ปุ่มหยุดฉุกเฉินใกล้ทางเข้าอาคาร — เลือกได้ในแท็บ 2'); }
+      o.warn.push('วสท. 2568 ข้อ 4.3.12: ระบบติดบนอาคารต้องมี Rapid shutdown — นอกแนวแผง ≤ 30 V และในแนวแผง ≤ 80 V ภายใน 30 วินาที (ออปติไมเซอร์/RSD ระดับแผง หรือระบบ PV HCS ตาม UL 3741) + ปุ่มหยุดฉุกเฉินใกล้ทางเข้าอาคาร — เลือกได้ในแท็บ 2');
+    // วสท. 2568 ข้อ 4.3.11: ด้าน DC ต้องมี AFCI (IEC 63027 / UL 1699B) — ยกเว้นไมโครอินเวอร์เตอร์ ≤ 80 V, solar farm, ทุ่นลอยน้ำ, โครงสร้างเปิดโล่ง
+    const af = afciOf(s.iv);
+    if (S.cfg.vstd === '1' && af !== 1 && !s.iv.micro && o.areas.some(L => L.a.mount !== 'ground' && L.mods.some(m => m.on)))
+      o.warn.push(af === 'o'
+        ? `วสท. 2568 ข้อ 4.3.11: ต้องมี AFCI ด้าน DC — ${s.iv.brand} ${s.iv.name} มี AFCI เป็น option ต้องระบุรุ่น/ออปชันที่มี AFCI ตอนสั่งซื้อ`
+        : `วสท. 2568 ข้อ 4.3.11: ต้องมี AFCI ด้าน DC — ไม่มีข้อมูล AFCI ของ ${s.iv.brand} ${s.iv.name} ตรวจ datasheet (IEC 63027 / UL 1699B)`); }
 }
+const afciOf = iv => (window.INV_AFCI || {})[iv.id];
 // จุดตั้งต้นของ INV: กึ่งกลางขอบด้านใต้สุด (ยาว ≥ 2 ม.) ของอาคารแรก ห่างผนัง 1 ม. ออกนอก (หรือเข้าใน ถ้าเป็นห้องในอาคาร)
 function autoPin(o, inside){ const A = o.areas?.[0]; if (!A?.poly || !o.P) return null; const pl = A.poly;
   const cx = pl.reduce((s, p) => s + p[0], 0)/pl.length, cy = pl.reduce((s, p) => s + p[1], 0)/pl.length; let best = null;
@@ -632,7 +639,7 @@ function makeBoq(o, part){
   const modP = mod.wp*(window.MOD_THB_WP[mod.id] ?? window.MOD_THB_WP.custom), invP = window.INV_THB[iv.id] ?? iv.ac*1700;
   const S1 = {t:'1. แผงโซลาร์และอินเวอร์เตอร์', items:[]};
   add(S1, 'pv', 'แผงโซลาร์เซลล์', `${mod.name} · Voc ${mod.voc} V · Isc ${mod.isc} A`, o.N, 'แผง', `${fmt(o.kwp,2)} kWp`, modP, 'pv|' + mod.id + '|' + mod.wp);
-  add(S1, 'inv', 'อินเวอร์เตอร์ On-grid', `${iv.brand} ${iv.name} · ${iv.ac} kW ${iv.ph} เฟส`, n, 'เครื่อง', `DC/AC ${fmt(sys.ratio,2)}`, invP, 'inv|' + iv.name);
+  add(S1, 'inv', 'อินเวอร์เตอร์ On-grid', `${iv.brand} ${iv.name} · ${iv.ac} kW ${iv.ph} เฟส${S.cfg.vstd === '1' ? (afciOf(iv) === 1 ? ' · มี AFCI ด้าน DC (วสท. ข้อ 4.3.11)' : ' · ต้องมี AFCI ด้าน DC — IEC 63027 / UL 1699B (วสท. ข้อ 4.3.11)') : ''}`, n, 'เครื่อง', `DC/AC ${fmt(sys.ratio,2)}`, invP, 'inv|' + iv.name);
   sec.push(S1);
   // runs per module-row (rails) and per table (legs)
   const on = o.mods.filter(m => m.on), runs = [], tables = [];
@@ -1684,7 +1691,7 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.11.3';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.11.4';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
 const reloadApp = async () => {

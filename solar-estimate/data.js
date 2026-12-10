@@ -52,6 +52,16 @@ window.INVERTERS = [
   {id:'e25',  brand:'SolarEdge', name:'SE25K',           ac:25,  ph:3, vmax:900,  vmin:750, vmpp:750,  mppt:1,  spm:3, isc:45, opt:{min:16, max:50, pw:13500}},
   {id:'e33',  brand:'SolarEdge', name:'SE33.3K',         ac:33.3,ph:3, vmax:1000, vmin:850, vmpp:850,  mppt:1,  spm:3, isc:45, opt:{min:16, max:50, pw:15000}}
 ];
+// AFCI ด้าน DC (วสท. 022013-25 ข้อ 4.3.11 · IEC 63027 / UL 1699B): 1 = มีในตัวเป็นมาตรฐาน, 'o' = เป็น option ต้องสั่งรุ่นที่มี AFCI
+// ค่าจากข้อมูลผู้ผลิตทั่วไป — ตรวจกับ datasheet รุ่นที่ใช้จริงก่อนยื่นราคา
+window.INV_AFCI = {
+  h5:1, h6:1, h10:1, h20:1, h30:1, h50:1, h100:1,
+  s6:'o', s10:'o', s30:'o', s50:'o', s110:'o',
+  g5:1, g10:'o', g20:'o', g33:1, g50:1, g110:'o',
+  d5:'o', d10:'o', d20:'o', d50:'o', d110:'o',
+  w6:'o', w10:'o', w20:'o', w50:'o', w110:'o',
+  e5:1, e10:1, e17:1, e25:1, e33:1
+};
 
 // ขนาดตัวเครื่อง กว้าง×สูง×ลึก (ม.) จาก datasheet — ใช้วางผังห้องอินเวอร์เตอร์ (ตรวจกับ datasheet รุ่นที่ใช้จริง)
 window.INV_DIM = {
