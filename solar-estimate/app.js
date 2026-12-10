@@ -84,11 +84,15 @@ const rsdOf = iv => { const r = (window.RSDS || []).find(x => x.id === S.cfg.rsd
 //  '1'   วสท. 022013-25 (2568) ข้อ 3.1 + 4.2: Voc + γv(Tmin−25)·M ≤ 1,000 V บ้านพักอาศัย / 1,500 V อาคารอื่น ลานจอดรถ พื้นดิน (solar farm) ทุ่นลอยน้ำ
 //  'mea' กฟน. 10A4-0890 (2559) ข้อ 4.1–4.2: Voc × M × 1.06 ≤ 600 V บ้าน / 1,000 V อาคารอื่น (ฉบับเก่า)
 //  '0'   ตามพิกัดอินเวอร์เตอร์เท่านั้น
-const vLim = () => S.cfg.vstd === '0' ? 0 : S.cfg.vstd === 'mea' ? (isRes() ? 600 : 1000) : (isRes() ? 1000 : 1500);
+const vLim = () => { if (S.cfg.vstd === '0') return 0; if (S.cfg.vstd === 'mea') return isRes() ? 600 : 1000;
+  const onBldg = (S.areas || []).some(a => a.kind === 'pv' && a.mount !== 'ground');   // พื้นดินล้วน = solar farm → 1,500 V แม้เป็นบ้าน
+  return isRes() && onBldg ? 1000 : 1500; };
+// สตริงต้องเป็นจำนวนคู่เสมอ: กลุ่มแผง 2 แถว (ไป-กลับ) จบในโต๊ะเดียว ไม่ต้องเดินสายข้ามโต๊ะ (ช่องห่างระหว่างกลุ่ม 0.5 ม.)
+const evenWin = w => ({smin:w.smin + (w.smin % 2), smax:w.smax - (w.smax % 2)});
 const sWin = (iv, mod, vocC, vmpC, vmpH) => { const o = optOf(iv), w = o?.win?.(iv), vl = vLim();
-  if (w) return {smin:w.min*o.r - (o.r - 1), smax:Math.min(w.max*o.r, Math.floor(w.pw/mod.wp))};
+  if (w) return evenWin({smin:w.min*o.r - (o.r - 1), smax:Math.min(w.max*o.r, Math.floor(w.pw/mod.wp))});
   const vS = S.cfg.vstd === 'mea' ? mod.voc*1.06 : vocC;
-  return {smax:Math.min(Math.floor(iv.vmax/vocC), Math.floor(iv.vmpp/vmpC), vl ? Math.floor(vl/vS) : 999), smin:Math.ceil(iv.vmin/vmpH)}; };
+  return evenWin({smax:Math.min(Math.floor(iv.vmax/vocC), Math.floor(iv.vmpp/vmpC), vl ? Math.floor(vl/vS) : 999), smin:Math.ceil(iv.vmin/vmpH)}); };
 // ตรวจแผงกับออปติไมเซอร์ / RSD: กำลัง, Voc ตอนเย็น, Isc, Imp
 function mlpeChk(d, mod){ if (!d) return []; const k = 1 + mod.tc/100*(S.cfg.tmin-25), e = [], r = d.r || 1, voc = mod.voc*k;
   if (d.pw && mod.wp*r > d.pw) e.push(`กำลังแผง ${r > 1 ? r + '×' : ''}${mod.wp} W เกินพิกัด ${d.pw} W`);
@@ -320,7 +324,7 @@ function sizeSystem(N, mod){
     const inputs = iv.mppt*iv.spm; let first = 0;
     for (let n=1; n<=80; n++){
       // สตริงยาวที่สุดที่เสียแผงไม่เกิน ~1% (อย่างน้อย 2 แผง) เทียบกับแบบที่ใช้แผงได้มากที่สุด
-      const opts = []; for (let s=smax; s>=smin; s--){ const st = Math.min(Math.floor(N/s), n*inputs); opts.push({s, st, used:st*s}); }
+      const opts = []; for (let s=smax; s>=smin; s-=2){ const st = Math.min(Math.floor(N/s), n*inputs); opts.push({s, st, used:st*s}); }
       const top = Math.max(...opts.map(o => o.used)), tol = Math.max(2, N*0.01);
       const bs = opts.find(o => o.used >= top - tol && o.st > 0) || null;
       if (!bs || !bs.st) continue;
@@ -515,7 +519,10 @@ function sizeOut(o, lim){
     if (op) mlpeChk(op, mod).forEach(e => o.warn.push(`${op.name}: ${e} — เลือกรุ่นอื่น/อัตราส่วนอื่น`));
     if (op?.id === 'gsp600' && s.s > 28) o.warn.push(`Sungrow SP600S: สตริงละ ${s.s} ตัว > 28 → แรงดันหลังสั่งหยุดอาจเกิน 30 V (กฟน. ข้อ 4.13)`);
     if (S.cfg.rsd !== '0' && !op?.rsd && !rs) o.warn.push(`Rapid shutdown ที่เลือกใช้กับ ${s.iv.brand} ${s.iv.name} ไม่ได้`);
-    if (rs) mlpeChk(rs, mod).forEach(e => o.warn.push(`${rs.name}: ${e}`)); }
+    if (rs) mlpeChk(rs, mod).forEach(e => o.warn.push(`${rs.name}: ${e}`));
+    // วสท. 2568 ข้อ 4.3.12: ระบบบนอาคารต้องมี rapid shutdown (ยกเว้นพื้นดิน ทุ่นลอยน้ำ โครงสร้างเปิดโล่งไม่ติดอาคาร เช่น ลานจอดรถ)
+    if (S.cfg.vstd === '1' && !op?.rsd && !rs && !s.iv.micro && o.areas.some(L => L.a.mount !== 'ground' && L.mods.some(m => m.on)))
+      o.warn.push('วสท. 2568 ข้อ 4.3.12: ระบบติดบนอาคารต้องมี Rapid shutdown — นอกแนวแผง ≤ 30 V และในแนวแผง ≤ 80 V ภายใน 30 วินาที (ออปติไมเซอร์/RSD ระดับแผง หรือระบบ PV HCS ตาม UL 3741) + ปุ่มหยุดฉุกเฉินใกล้ทางเข้าอาคาร — เลือกได้ในแท็บ 2'); }
 }
 // จุดตั้งต้นของ INV: กึ่งกลางขอบด้านใต้สุด (ยาว ≥ 2 ม.) ของอาคารแรก ห่างผนัง 1 ม. ออกนอก (หรือเข้าใน ถ้าเป็นห้องในอาคาร)
 function autoPin(o, inside){ const A = o.areas?.[0]; if (!A?.poly || !o.P) return null; const pl = A.poly;
@@ -748,7 +755,7 @@ function makeBoq(o, part){
       if (rs){ const q = mlpeN(sys, rs.r);
         add(SO, 'rsd', rs.name, `1 ตัว/${rs.r} แผง · ${rs.note}`, q, 'ตัว', 'ประมาณการ', rs.thb, 'rsd|' + rs.id);
         if (rs.tx) add(SO, 'rsdtx', rs.tx.name, 'ติดที่สาย DC ขาเข้าอินเวอร์เตอร์ 1 ชุด/เครื่อง', n, 'ชุด', '', rs.tx.thb, 'rsdtx|' + rs.id); }
-      if (rs || op?.rsd) add(SO, 'rsdbtn', 'สวิตช์หยุดฉุกเฉิน (Rapid shutdown initiator) + ป้าย', 'ติดใกล้ทางเข้าอาคารให้เจ้าหน้าที่ดับเพลิงเข้าถึงได้ · สายเหลือ ≤ 30 V ภายใน 10 วินาที (กฟน. 10A4-0890 ข้อ 4.13)', 1, 'ชุด', '', PR.rsdbtn, 'rsdbtn');
+      if (rs || op?.rsd) add(SO, 'rsdbtn', 'สวิตช์หยุดฉุกเฉิน (Rapid shutdown initiator) + ป้าย', S.cfg.vstd === 'mea' ? 'ติดใกล้ทางเข้าอาคารให้เจ้าหน้าที่ดับเพลิงเข้าถึงได้ · สายเหลือ ≤ 30 V ภายใน 10 วินาที (กฟน. 10A4-0890 ข้อ 4.13)' : 'ติดใกล้ทางเข้าอาคาร พร้อมป้ายตามรูป 6.5 · นอกแนวแผง ≤ 30 V / ในแนวแผง ≤ 80 V ภายใน 30 วินาที (วสท. 022013-25 ข้อ 4.3.12, 6.5)', 1, 'ชุด', '', PR.rsdbtn, 'rsdbtn');
       sec.push(SO); } }
   if (S.cfg.util === 'mea') add(S4, 'rcdb', 'RCD Type B 300 mA ที่วงจรออกอินเวอร์เตอร์', `${iv.ph === 3 ? '4P' : '2P'} ${b1} A (IEC 62423) · inverter แบบ transformerless (กฟน. 10A4-0890 ข้อ 4.11)`, n, 'ตัว', '', b1 <= 63 ? PR.rcdb[63] : PR.rcdb[125], 'rcdb|' + b1);
   if (S.cfg.zx !== '0'){ const SZ = {t:'ระบบกันไฟย้อน (Zero Export) — CT ด้านแรงต่ำ', items:[]};
@@ -1240,7 +1247,7 @@ function renderForms(){
       ...(window.OPTS || []).filter(x => x.brand === c.brand || (x.brand === '*' && c.brand !== 'SolarEdge')).map(x => [x.id, `${x.name} · ${x.r}:1 · ≤${x.pw} W${x.r > 1 ? '/2 แผง' : ''}, Isc ≤${x.isc} A`])])}</div>
     ${(() => { const op = (window.OPTS || []).find(x => x.id === c.opt) || (c.brand === 'SolarEdge' ? {rsd:true} : null);
       return op?.rsd ? '<div class="full note">ออปติไมเซอร์มีฟังก์ชัน Rapid shutdown ระดับแผงในตัว — ไม่ต้องเลือก RSD แยก</div>'
-        : `<div class="full">${sel('cfg.rsd', c.rsd || '0', 'Rapid shutdown ระดับแผง (กฟน. ข้อ 4.13 แนะนำ)', [['0','ไม่ใช้'], ...(window.RSDS || []).map(x => [x.id, `${x.name} · 1 ตัว/${x.r} แผง${x.id === 'sr20d' ? ' (Sungrow SG CX-P2 เท่านั้น)' : ' (ทุกยี่ห้อ + Transmitter)'}`])])}</div>`; })()}
+        : `<div class="full">${sel('cfg.rsd', c.rsd || '0', c.vstd === 'mea' ? 'Rapid shutdown ระดับแผง (กฟน. ข้อ 4.13 แนะนำ)' : 'Rapid shutdown ระดับแผง (วสท. 2568 ข้อ 4.3.12: บังคับเมื่อติดบนอาคาร)', [['0','ไม่ใช้'], ...(window.RSDS || []).map(x => [x.id, `${x.name} · 1 ตัว/${x.r} แผง${x.id === 'sr20d' ? ' (Sungrow SG CX-P2 เท่านั้น)' : ' (ทุกยี่ห้อ + Transmitter)'}`])])}</div>`; })()}
     ${sel('cfg.util', c.util || 'pea', 'การไฟฟ้าในพื้นที่', [['pea','กฟภ. (PEA)'],['mea','กฟน. (MEA) — เพิ่ม RCD Type B']])}
     ${sel('cfg.vstd', c.vstd || '1', 'จำกัดแรงดัน DC ระบบ', [['1', 'วสท. 2568: ≤ 1,000 V บ้าน / 1,500 V อาคารอื่น·ฟาร์ม·ลอยน้ำ'],['mea','กฟน. 10A4-0890 (2559): ≤ 600 V บ้าน / 1,000 V อาคารอื่น'],['0','ตามพิกัดอินเวอร์เตอร์เท่านั้น']])}
     ${pvCount() > 1 ? `<div class="full">${sel('cfg.split', c.split || 'per', `ห้องอินเวอร์เตอร์ (มี ${pvCount()} อาคาร)`, [['per','แยกตามอาคาร — อาคารละอินเวอร์เตอร์/ห้อง INV (แนะนำ)'],['one','รวมห้องเดียวทั้งโครงการ']])}</div>` : ''}
@@ -1677,7 +1684,7 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.11.2';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.11.3';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
 const reloadApp = async () => {
