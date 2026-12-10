@@ -95,7 +95,7 @@ body.aim #cross{display:block}body.drawing #mapLegend{display:none}
 .selbar .seg2 button{border:0;border-radius:0;background:#fff}
 .selbar .seg2 button.on{background:var(--navy);color:#fff}
 .selbar .kw{display:inline-flex;align-items:center;gap:4px;font-weight:700;font-size:14px}
-.selbar .kw input{width:74px;padding:6px;font-size:15px;font-weight:700}
+.selbar .kw input{width:74px;padding:6px;font-size:16px;font-weight:700}
 .selbar .kw small{font-weight:400;color:#64748b}
 .anc{display:flex;flex-direction:column;align-items:center}
 .anc span{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#e8a317;color:#fff;font-size:22px;border:3px solid #fff;box-shadow:0 2px 6px #0007;cursor:move}
@@ -155,7 +155,7 @@ td.n{text-align:right;white-space:nowrap}
 tr.sec td{background:var(--g-main);color:#fff;font-weight:700;border-bottom:2px solid var(--gold)}
 .sp{display:none;color:var(--mute);font-size:13px}
 @media(max-width:700px){#boq .spc{display:none}#boq .sp{display:block}
-  #boq td,#boq th{padding:5px 4px}#boq td input.q{width:66px;font-size:14px}#boq td input.q.pr{width:84px}#boq td.lbl{text-align:left}}
+  #boq td,#boq th{padding:5px 4px}#boq td input.q{width:66px;font-size:16px}#boq td input.q.pr{width:84px}#boq td.lbl{text-align:left}}
 td input.q{width:90px;text-align:right;padding:4px 6px;min-height:34px}
 td input.q.ed{background:#fff6c9;border-color:var(--amber)}
 td input.q.bk{background:#e4f0ff;border-color:var(--blue)}
@@ -252,4 +252,4 @@ tfoot tr.grand td{background:var(--g-main);color:var(--gold-l);font-size:16px}
 .pitch{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 4px}.pitch button{padding:6px 12px;font-size:15px;border-radius:999px}.pitch button.on{background:#1f3a6b;color:#fff;border-color:#1f3a6b}.pitch small{flex-basis:100%;color:#64748b;font-size:13px}
 
 .mdbrow{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #e5e7eb}.mdbrow>i{width:14px;height:14px;border-radius:4px;flex:none}.mdbrow>span{flex:1;min-width:0}.mdbrow small{display:block;color:#64748b}
-.selbar .kw select{padding:6px;font-size:14px;font-weight:700}
+.selbar .kw select{padding:6px;font-size:16px;font-weight:700}

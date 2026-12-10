@@ -491,12 +491,38 @@ function calc(){
 }
 // อาคาร "กำหนดขนาด": เก็บเฉพาะแผงที่ใกล้จุดยึด (a.anc ลากย้ายบนแผนที่ได้) ให้ได้ตาม kWp ที่ตั้ง
 // แบบกลุ่มสตริง = เก็บทั้งกลุ่ม (สตริงไม่ขาด) · แบบเต็มพื้นที่ = เก็บรายแผง · แผงที่เหลือแสดงเป็นกรอบจาง (พื้นที่ว่างที่ย้ายไปได้)
+// กำหนดจำนวนแถว (a.szRows): เลือกแผงติดกัน k แถวขนานชายคา ยาวแถวละ n/k แผง ใกล้จุดยึดที่สุด
+function pickRows(L, ms, n, k, A){
+  const per = Math.ceil(n/k), rh = L.ml*Math.cos(L.t), rowTol = rh + (L.rowGap || 0) + 0.3, colTol = L.stepX + (L.blockMode ? Math.max(0, +ao(L.a, 'sgap') || 0) : 0) + 0.3, faces = {};
+  ms.forEach(m => { const q = rot(m.c, -(m.ang ?? L.ang)); (faces[(m.ang ?? '') + '|' + (m.side || 0)] ??= []).push({m, x:q[0], y:q[1]}); });
+  let best = null;
+  for (const f of Object.values(faces)){
+    const rows = []; f.sort((p, q) => p.y - q.y).forEach(p => { const r = rows.at(-1); if (r && p.y - r.y < 0.05) r.c.push(p); else rows.push({y:p.y, c:[p]}); });
+    rows.forEach(r => r.c.sort((p, q) => p.x - q.x));
+    rows.forEach((r0, i) => { const win = [r0]; let y = r0.y;
+      for (let j = i + 1; j < rows.length && win.length < k; j++) if (rows[j].y - y > rh*0.9){ if (rows[j].y - y > rowTol) break; win.push(rows[j]); y = rows[j].y; }
+      if (win.length < k) return;
+      for (const s of r0.c){
+        const take = win.map(r => { let st = r.c.findIndex(p => p.x >= s.x - L.stepX*0.3); if (st < 0 || r.c[st].x - s.x > L.stepX*0.7) return [];
+          const o = [r.c[st]]; while (o.length < per && r.c[st+1] && r.c[st+1].x - r.c[st].x <= colTol) o.push(r.c[++st]); return o; });
+        const seq = []; for (let j = 0; j < per; j++) for (const t of take) if (t[j]) seq.push(t[j].m);
+        const sel = seq.slice(0, n), dd = dist2([sel.reduce((z, m) => z + m.c[0], 0)/sel.length, sel.reduce((z, m) => z + m.c[1], 0)/sel.length], A);
+        if (!best || sel.length > best.sel.length || (sel.length === best.sel.length && dd < best.dd)) best = {sel, dd}; } }); }
+  return best?.sel || []; }
 function sizeArea(L, mod, P){ const a = L.a;
   if (a.fill !== 'size' || !(+a.kwp > 0) || !L.mods.length) return L;
   const n = Math.max(1, Math.floor(+a.kwp*1000/mod.wp)), ms = L.mods;
   const cx = ms.reduce((s, m) => s + m.c[0], 0)/ms.length, cy = ms.reduce((s, m) => s + m.c[1], 0)/ms.length;
   const A = a.anc ? P.xy(a.anc) : [cx, cy];
   L.anc = P.ll(A); L.cap0 = ms.length;
+  const k = Math.max(0, Math.round(+a.szRows || 0));
+  if (k){ const want = Math.max(1, n > 1 ? n - n % 2 : n), sel = pickRows(L, ms, want, k, A); if (sel.length > 2 && sel.length % 2) sel.pop();
+    if (sel.length){ const keep = new Set(sel); L.spare = ms.filter(m => !keep.has(m)); L.mods = sel; if (sel.length < want) L.rowShort = {k, got:sel.length, want};
+      if (L.blockMode){ const w = stringWindow(mod), sn = Math.max(1, Math.ceil(sel.length/(w?.smax || sel.length))); let i = 0;   // จัดสตริงใหม่ให้อยู่ในแถวที่เลือก (เลขคู่)
+        for (let q = 0; q < sn; q++){ const left = sel.length - i, len = q === sn - 1 ? left : Math.ceil(left/(sn - q)/2)*2; for (let e = i + len; i < e; i++) sel[i].blk = a.id + ':z' + q; }
+        L.shortN = L.mergeN = 0; }
+      return L; }
+    L.rowShort = {k, got:0, want}; }
   if (n >= ms.length){ L.sizeShort = n; return L; }
   const units = {}; ms.forEach((m, i) => (units[m.blk || '#' + i] ??= []).push(m));
   const us = Object.values(units).map(u => ({u, d:Math.hypot(u.reduce((s, m) => s + m.c[0], 0)/u.length - A[0], u.reduce((s, m) => s + m.c[1], 0)/u.length - A[1])})).sort((p, q) => p.d - q.d);
@@ -537,6 +563,7 @@ function sizeOut(o, lim){
   }
   o.mods = mods; o.N = used; o.kwp = used*mod.wp/1000;
   o.kwh = o.areas.reduce((s, L) => s + L.mods.filter(m => m.on).length*mod.wp/1000*c.yield*L.ff, 0);
+  for (const L of o.areas) if (L.rowShort) o.warn.push(`${o.areas.length > 1 ? L.a.name + ': ' : ''}${L.rowShort.got ? `วาง ${L.rowShort.k} แถวได้ ${L.rowShort.got} แผง จากที่ต้องการ ${L.rowShort.want} แผง — เพิ่มจำนวนแถว` : `วาง ${L.rowShort.k} แถวไม่ได้ (หลังคาแต่ละฝั่งมีแถวไม่พอ) — จัดแบบอัตโนมัติแทน`}`);
   for (const L of o.areas) if (L.autoGrid != null) o.warn.push(`${o.areas.length > 1 ? L.a.name + ': ' : ''}หลังคาแคบ — จัด "กลุ่มละ 1 สตริง" ได้แผงไม่พอสตริงขั้นต่ำ (${L.autoGrid} แผง) จึงวางเต็มพื้นที่แทน ได้ ${L.mods.length} แผง (สตริงเดินข้ามแถว/ข้ามฝั่งสัน)`);
   for (const L of o.areas) if (L.a.mount !== 'ground' && ao(L.a, 'guard') === '0' && !areaRes(L.a) && L.mods.some(m => m.on)) o.warn.push(`${o.areas.length > 1 ? L.a.name + ': ' : ''}ไม่มีราวกันตกรอบขอบ — งานบนหลังคาต้องใช้ไลฟ์ไลน์ + เข็มขัดนิรภัยตลอดเวลา`);
   if (o.areas.length && !mods.length) o.warn.push('วางแผงไม่ได้เลย — พื้นที่เล็กเกินไปหรือระยะร่นมากเกินไป');
@@ -679,11 +706,31 @@ function mdbWarn(o){ if (mdbN() < 2 || !o.sys) return; const used = new Set(o.gr
   for (const i of mdbList()){ if (!used.has(i)) o.warn.push(`MDB ${i}: ยังไม่มีอาคารเชื่อมต่อ — เลือกอาคารที่ปุ่ม 🔌 MDB (แท็บ 1) หรือลดจำนวน MDB`);
     else if (!MD(i).ll) o.warn.push(`MDB ${i}: ยังไม่วางหมุดบนแผนที่ — ใช้ระยะ INV → MDB ${fmt(+S.cfg.dac || 0)} ม. จากแท็บ 2`); } }
 // ระยะเดินสาย AC จากจุดตั้งอินเวอร์เตอร์ถึงตู้ MDB เดิม (หมุด "ห้องไฟฟ้า") และถึงจุด CT — เดินตามแนวฉาก + ขึ้น/ลง 6 ม.
+// แนวเดินสาย AC: จากจุด INV เข้าขอบอาคารที่ใกล้ที่สุด → เดินตามขอบ (ด้านที่สั้นกว่า) → ถึงตู้ MDB · MDB อยู่อาคารอื่น = ข้ามตรงจุดที่สองอาคารใกล้กันที่สุด แล้วเดินตามขอบอาคารนั้นต่อ
+const dist2 = (p, q) => Math.hypot(p[0]-q[0], p[1]-q[1]);
+function onEdge(poly, q){ let best = null, s = 0;
+  edgesOf(poly).forEach(([a, b], i) => { const dx = b[0]-a[0], dy = b[1]-a[1], l = Math.hypot(dx, dy); if (l < 1e-6) return;
+    const t = Math.max(0, Math.min(1, ((q[0]-a[0])*dx + (q[1]-a[1])*dy)/(l*l))), p = [a[0] + dx*t, a[1] + dy*t], dd = dist2(p, q);
+    if (!best || dd < best.d) best = {d:dd, p, s:s + l*t}; s += l; });
+  return best; }
+function alongEdge(poly, A_, B_){ const T = perim(poly); let s = 0; const vs = poly.map((p, i) => { const r = {p, s}; s += dist2(p, poly[(i+1) % poly.length]); return r; });
+  const fw = (a, b) => { const len = md(b - a, T); return vs.map(v => ({p:v.p, k:md(v.s - a, T)})).filter(v => v.k > 1e-6 && v.k < len - 1e-6).sort((x, y) => x.k - y.k).map(v => v.p); };
+  return md(B_.s - A_.s, T) <= T/2 ? [A_.p, ...fw(A_.s, B_.s), B_.p] : [A_.p, ...fw(B_.s, A_.s).reverse(), B_.p]; }
+function edgeRoute(polys, own, a, b){
+  if (!own) return [a, b];
+  const A_ = onEdge(own, a), other = polys.find(p => p !== own && pip(b, p)) || (pip(b, own) || onEdge(own, b).d < 3 ? null : polys.filter(p => p !== own).find(p => onEdge(p, b).d < 3));
+  if (!other){ const B_ = onEdge(own, b); if (dist2(a, b) <= A_.d + B_.d) return [a, b]; return [a, ...alongEdge(own, A_, B_), b]; }
+  let c = null; const tryPt = (p, flip) => { const e1 = flip ? onEdge(own, p) : onEdge(other, p), q = e1.p, x = flip ? [q, p] : [p, q]; if (!c || e1.d < c.d) c = {d:e1.d, x}; };
+  own.forEach(p => tryPt(p, false)); other.forEach(p => tryPt(p, true));
+  return [a, ...alongEdge(own, A_, onEdge(own, c.x[0])), ...alongEdge(other, onEdge(other, c.x[1]), onEdge(other, b)), b]; }
 function acRunOf(o){ const c = S.cfg, P = o.P, M = MD(mdOf(o)), md = M.ll;
   if (!md || !P || !o.place) return {len:+c.dac || 0, lenCt:+c.dac || 0, auto:false};
   const pc = o.place.corners.map(P.xy), a = [pc.reduce((s, p) => s + p[0], 0)/4, pc.reduce((s, p) => s + p[1], 0)/4], b = P.xy(md);
-  const man = q => Math.abs(q[0] - a[0]) + Math.abs(q[1] - a[1]) + 6, ct = M.ct ? P.xy(M.ct) : b;
-  return {len:man(b), lenCt:man(ct), auto:true, pts:[P.ll(a), P.ll([b[0], a[1]]), md]}; }
+  const polys = S.areas.filter(x => x.kind === 'pv' && x.pts.length >= 3).map(x => x.pts.map(P.xy));
+  const own = polys.find(p => pip(a, p)) || polys.map(p => ({p, d:onEdge(p, a).d})).sort((x, y) => x.d - y.d)[0]?.p;
+  const route = q => edgeRoute(polys, own, a, q).filter((p, i, r) => !i || dist2(p, r[i-1]) > 0.05), plen = r => r.reduce((s, p, i) => s + (i ? dist2(p, r[i-1]) : 0), 0) + 6;   // + 6 ม. ขึ้น-ลงแนวดิ่ง
+  const rb = route(b);
+  return {len:plen(rb), lenCt:M.ct ? plen(route(P.xy(M.ct))) : plen(rb), auto:true, pts:rb.map(P.ll)}; }
 
 /* ---------- BOQ ---------- */
 function makeBoq(o, part){
@@ -1164,6 +1211,7 @@ function renderChips(){ const el = $('#bldChips'); if (!el) return; const pv = S
   $('#drawPv').textContent = pv.length ? '+ อาคาร' : '+ อาคาร 1'; renderSelBar(); }
 // แถบจัดการพื้นที่ที่เลือกในแท็บ 1 (แตะอาคาร/สิ่งกีดขวางบนแผนที่): ดู · คัดลอก · ลบ · ตั้งค่า  และ  วาง (ที่คัดลอกไว้ แตะแผนที่ได้หลายจุด)
 let clip = null, pasting = false;
+const SZ_ROWS = [['0','แถว: อัตโนมัติ'], ...[1,2,3,4,5,6].map(k => [String(k), k + ' แถว'])];
 const ridgeOpts = a => [...(a.ridgeLn ? [['line','สันที่ขีด']] : []), ['center','จั่ว'], ['hip','ปั้นหยา'], ['top','เพิงหมาแหงน'], ['none','ไม่มีสัน'], ['flat','ดาดฟ้า']];
 function renderSelBar(){ const el = $('#selBar'); if (!el) return; const a = S.areas.find(x => x.id === selId);
   const ic = a ? (a.kind === 'ex' ? (OBS[a.ot]?.icon || '⬛') : '🏢') : '';
@@ -1171,7 +1219,7 @@ function renderSelBar(){ const el = $('#selBar'); if (!el) return; const a = S.a
   const fillUi = a?.kind === 'pv' ? `<span class="seg2"><button data-sb="full" class="${sz ? '' : 'on'}">▦ เต็มพื้นที่</button><button data-sb="size" class="${sz ? 'on' : ''}">◧ กำหนดขนาด</button></span>`
     + (!isRack(a) ? `<label class="kw">🏠 <select data-p="area.${esc(a.id)}.ridge" aria-label="ชนิดหลังคา">${ridgeOpts(a).map(([k, t]) => `<option value="${k}"${k === ao(a, 'ridge') ? ' selected' : ''}>${t}</option>`).join('')}</select></label><button data-sb="ridge">✏️ ขีดสัน</button>` : '')
     + (mdbN() > 1 && mdbBlds().includes(a) ? `<label class="kw">🔌 <select data-p="area.${esc(a.id)}.mdb" aria-label="เชื่อมกับ MDB">${mdbOpts().map(([k, t]) => `<option value="${k}"${k === areaMdb(a) ? ' selected' : ''}>${t}</option>`).join('')}</select></label>` : '')
-    + (sz ? `<label class="kw"><input type="number" inputmode="decimal" min="0.5" step="0.5" data-p="area.${esc(a.id)}.kwp" value="${esc(a.kwp)}"> kWp${Lr?.cap0 ? `<small> / เต็มได้ ${fmt(Lr.cap0*R.mod.wp/1000, 1)}</small>` : ''}</label>` : '') : '';
+    + (sz ? `<label class="kw"><input type="number" inputmode="decimal" min="0.5" step="0.5" data-p="area.${esc(a.id)}.kwp" value="${esc(a.kwp)}"> kWp${Lr?.cap0 ? `<small> / เต็มได้ ${fmt(Lr.cap0*R.mod.wp/1000, 1)}</small>` : ''}</label><label class="kw">☰ <select data-p="area.${esc(a.id)}.szRows" aria-label="จำนวนแถวแผง">${SZ_ROWS.map(([k, t]) => `<option value="${k}"${k === String(a.szRows || '0') ? ' selected' : ''}>${t}</option>`).join('')}</select></label>` : '') : '';
   el.innerHTML = (a ? `<b class="sbn">${ic} ${esc(a.name)}</b>${fillUi}<button data-sb="zoom">🔍 ดู</button><button data-sb="copy">⧉ คัดลอก</button><button data-sb="set">⚙ ตั้งค่า</button><button data-sb="del" class="b-del">🗑 ลบ</button>` : '')
     + (clip ? `<button data-sb="paste" class="${pasting ? 'b-ok on' : 'b-ok'}">${pasting ? '✓ หยุดวาง' : `📋 วาง ${esc(clip.name)}`}</button>` : '');
   el.classList.toggle('hide', !a && !clip); }
@@ -1304,7 +1352,7 @@ function renderForms(){
       <div class="full orient">${sel(`area.${a.id}.orient`, a.orient, 'วางแผงแนวไหน', [['P',`แนวตั้ง (Portrait) — ด้านยาวตามแนวลาด${lay ? ` · ${lay.alt.P} แผง` : ''}`],['L',`แนวนอน (Landscape) — ด้านยาวตามแนวสัน${lay ? ` · ${lay.alt.L} แผง` : ''}`],['A',`อัตโนมัติ — เลือกแบบที่ได้แผงมากกว่า${lay && a.orient === 'A' ? ` (ใช้${lay.orient === 'L' ? 'แนวนอน' : 'แนวตั้ง'})` : ''}`]])}</div>
       ${num(`area.${a.id}.tilt`, a.tilt, a.mount === 'metal' ? (rg === 'center' || rg === 'line' ? 'ความชันหลังคาจั่ว (° ทั้ง 2 ฝั่งสัน)' : rg === 'hip' ? 'ความชันหลังคาปั้นหยา (° ทั้ง 4 ฝั่ง)' : rg === 'top' ? 'ความชันหลังคาเพิง (°)' : 'ความชันหลังคา (°)') : 'มุมเอียงแผง (°)', '1')}
       ${sel(`area.${a.id}.fill`, a.fill === 'size' ? 'size' : 'full', 'ขนาดระบบบนอาคารนี้', [['full',`เต็มพื้นที่${lay ? ` · ${lay.cap0 || lay.mods.length} แผง` : ''}`],['size','กำหนดขนาด (kWp) — ลากปุ่ม ✥ ในแท็บ 1 เพื่อย้ายกลุ่มแผง']])}
-      ${a.fill === 'size' ? num(`area.${a.id}.kwp`, a.kwp || 0, `ขนาดที่ต้องการ (kWp)${lay?.sizeShort ? ' — เกินพื้นที่ วางได้เต็มที่ ' + fmt((lay.cap0 || 0)*getMod().wp/1000, 1) + ' kWp' : ''}`, '0.5', 'min="0"') : ''}
+      ${a.fill === 'size' ? num(`area.${a.id}.kwp`, a.kwp || 0, `ขนาดที่ต้องการ (kWp)${lay?.sizeShort ? ' — เกินพื้นที่ วางได้เต็มที่ ' + fmt((lay.cap0 || 0)*getMod().wp/1000, 1) + ' kWp' : ''}`, '0.5', 'min="0"') + sel(`area.${a.id}.szRows`, a.szRows || '0', 'จำนวนแถวแผง', SZ_ROWS) : ''}
       ${g ? '' : sel(`area.${a.id}.group`, ao(a, 'group'), 'การจัดกลุ่มแผง', [['string', flat ? 'โต๊ะละ 1 สตริง (2 แถว ยาวแนวตะวันออก–ตก)' : 'กลุ่มละ 1 สตริง (คู่ 2 แถว จากสันลงชายคา)'],['grid','วางเต็มพื้นที่']])}
       ${grp ? num(`area.${a.id}.sgap`, ao(a, 'sgap'), 'ระยะห่างระหว่างกลุ่มสตริง (ม.)', '0.1', 'min="0"') : ''}
       ${flat && !grp ? num(`area.${a.id}.rows`, a.rows, 'แผงซ้อนต่อโต๊ะ', '1', 'min="1" max="4"') : flat || grp ? '' : num(`area.${a.id}.walk`, a.walk, 'ทางเดินทุก ๆ (แถว, 0=ไม่มี)', '1', 'min="0"')}
@@ -1403,7 +1451,7 @@ document.addEventListener('change', e => {
       if (T.draw === 'poly') delete a.ctr; }
     if (k2 === 'fill' && v === 'size'){ delete a.anc; if (!(+a.kwp > 0)){ const Lr = R?.areas?.find(x => x.a.id === a.id); a.kwp = Math.max(1, Math.round((Lr?.cap0 || Lr?.mods.length || 0)*getMod().wp/2000)); } }
     if (k2 === 'kwp') a.kwp = Math.max(0, v);
-    structural = ['mount','face','group','ridge','orient','ot','fill','mdb'].includes(k2); }
+    structural = ['mount','face','group','ridge','orient','ot','fill','mdb','szRows'].includes(k2); }
   else if (root === 'proj'){ S[k1] = v; structural = true; }
   else if (root === 'room'){ curRC()[k1] = el.type === 'number' ? Math.max(0, v) : v; }
   compute(); if (structural) renderForms(); else renderResults();
@@ -1784,7 +1832,7 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.13.5';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.14.0';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
 const reloadApp = async () => {
