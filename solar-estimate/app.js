@@ -65,6 +65,14 @@ function shapeObs(a){ const P = projOf([a.ctr]), c = P.xy(a.ctr);
 /* ---------- layout one area ---------- */
 // ค่าของพื้นที่ (ถ้าโครงการเก่ายังไม่มีค่า ใช้ค่าตั้งต้นของรูปแบบติดตั้ง)
 const ao = (a, k) => a[k] ?? (MOUNT[a.mount] || MOUNT.metal)[k];
+const MIN_GRP = 4;   // แผงติดกันขั้นต่ำต่อกลุ่ม (กลุ่มเล็กกว่านี้ไม่วาง)
+// บ้านพักอาศัย: ร่นขอบ/สัน 0.2 ม. วางเต็มพื้นที่ ไม่มีทางเดิน ท่อน้ำ ไลฟ์ไลน์ รางสายไฟ ราวกันตก, เลือกแนวแผงที่ได้มากกว่า
+const RES_PROF = {setback:0.2, ridgeSb:0.2, group:'grid', orient:'A', wk:'0', life:'0', pipe:'0', tray:'0', guard:'0'};
+const RES_KEYS = Object.keys(RES_PROF);
+const areaRes = a => ((isSplit() && S.rooms?.[a.id]?.cat) || S.cat) === 'res';
+function applyCat(a, res){ if (a.kind !== 'pv' || a.mount === 'ground') return;
+  if (res) Object.assign(a, RES_PROF);
+  else { const M = MOUNT[a.mount] || MOUNT.metal; RES_KEYS.forEach(k => delete a[k]); a.setback = M.setback; a.orient = M.orient; } }
 // ช่วงความยาวสตริงที่ใช้จัดกลุ่ม: จากอินเวอร์เตอร์ที่เลือก (อัตโนมัติ = รุ่นใหญ่สุดของยี่ห้อ/เฟสนั้น) → จำนวนแถวต่อกลุ่ม hmin–hmax (กลุ่มละ 2 แถว)
 function stringWindow(mod){
   const c = S.cfg, k = 1 + mod.tc/100*(c.tmin-25), vocC = mod.voc*k, vmpC = mod.vmp*k, vmpH = mod.vmp*(1 + mod.tc/100*(c.tcell-25));
@@ -169,12 +177,20 @@ function layoutOne(a, mod, exs, P, win){
   const push = (x, y, i, extra) => { const yb = y + i*(dy1+gap), loc = [[x,yb],[x+mw,yb],[x+mw,yb+dy1],[x,yb+dy1]].map(p => rot(p, ang)), sd = yr != null && yb >= yr ? 1 : 0;
     mods.push({ll:loc.map(P.ll), c:rot([x+mw/2, yb+dy1/2], ang), z:gab ? gab.top - gab.k*Math.abs(yb + dy1/2 - yr) + M.lift : z0 + (i+0.5)*(ml*Math.sin(t)),
       tl:gab && sd ? -t : t, i, ai:a.id, side:sd, ...extra}); };
-  let shortN = 0, mergeN = 0;
+  let shortN = 0, mergeN = 0, smallN = 0;
+  // กลุ่มแผงที่ติดกัน (ซ้าย-ขวา/บน-ล่าง) ต้องมีอย่างน้อย MIN_GRP แผง — กลุ่มเล็กกว่านี้แรงดันไม่ถึงช่วง MPPT ของอินเวอร์เตอร์ → ไม่วาง
+  if (!blockMode && best.length){
+    const at = new Map(best.map((cl, i) => [cl.r + ',' + cl.c, i])), seen = new Uint8Array(best.length), keep = [];
+    best.forEach((cl, i) => { if (seen[i]) return; const grp = [i], st = [i]; seen[i] = 1;
+      while (st.length){ const q = best[st.pop()];
+        for (const [dr, dc] of [[0,1],[0,-1],[1,0],[-1,0]]){ const j = at.get((q.r + dr) + ',' + (q.c + dc)); if (j != null && !seen[j]){ seen[j] = 1; grp.push(j); st.push(j); } } }
+      if (grp.length*n >= MIN_GRP) grp.forEach(j => keep.push(best[j])); else smallN += grp.length*n; });
+    best = keep; }
   if (blockMode){
     const put = (list, blk) => { const tot = list.reduce((s, b) => s + 2*b.k, 0);
       list.forEach((b, q) => { for (let j = 0; j < b.k; j++) for (let col = 0; col < 2; col++) push(b.x + col*stepX, b.y + j*pitch, 0, {r:blk + ':' + q + ':' + j, col, blk, slen:tot}); }); };
     const sh = [];
-    blocks.forEach((b, bi) => { if (!b.short) put([b], a.id + ':' + bi); else if (b.k > 0) sh.push(b); });
+    blocks.forEach((b, bi) => { if (!b.short) put([b], a.id + ':' + bi); else if (2*b.k >= MIN_GRP) sh.push(b); else smallN += 2*b.k; });
     // กลุ่มสั้น (ลึกไม่พอให้ได้ 1 สตริง เช่น พื้นที่แคบ/สามเหลี่ยม) → ต่อกลุ่มที่อยู่ติดกันในฝั่งเดียวกันของสันเป็นสตริงเดียว (เดินสายข้ามกลุ่ม) แทนการตัดทิ้ง
     sh.sort((p, q) => ((yr != null && p.y >= yr) - (yr != null && q.y >= yr)) || p.y - q.y || p.x - q.x);
     let acc = [], n = 0, g = 0;
@@ -217,7 +233,7 @@ function layoutOne(a, mod, exs, P, win){
     lposts:feat.life ? Math.ceil(segLen(feat.life)/window.ROOF_SPEC.lifePost) + 1 : 0, guard:feat.guard ? edgesOf(poly).reduce((s, [p, q]) => s + len3(p, q), 0) : 0,
     posts:feat.guard ? edgesOf(poly).reduce((s, [p, q]) => s + Math.ceil(len3(p, q)/window.ROOF_SPEC.guardPost), 0) : 0};
   return {a, ang, face:yr == null ? face : faceS, faceN:(ridge === 'center' || ridge === 'line') ? faceN : null, mw, ml, n, t, stepX, pitch, mods, cells:best.length, walks, spanX:x1-x0,
-    m2:shoelace(poly), per:perim(poly), lon, ff, poly, blockMode:!!blockMode, shortN, mergeN, feat, ridge, yr, gab,
+    m2:shoelace(poly), per:perim(poly), lon, ff, poly, blockMode:!!blockMode, shortN, mergeN, smallN, feat, ridge, yr, gab,
     // ตำแหน่งตาราง (ตามแนวขนานชายคา) ที่ใช้จริง — ใช้จัดแผงระนาบตรงข้ามให้ตรงกัน
     ph:blockMode ? (blocks.length ? md(blocks[0].x, 2*mw + gap + Math.max(0, +ao(a, 'sgap') || 0)) : null) : (best.length ? md(best[0].x, stepX) : null),
     perX:blockMode ? 2*mw + gap + Math.max(0, +ao(a, 'sgap') || 0) : stepX, widX:blockMode ? 2*mw + gap : mw};
@@ -265,7 +281,7 @@ function layoutHip(a, mod, exs, P, win, poly){
     posts:feat.guard ? edgesOf(poly).reduce((s, [p, q]) => s + Math.ceil(Math.hypot(q[0]-p[0], q[1]-p[1])/window.ROOF_SPEC.guardPost), 0) : 0};
   const lon = Math.max(...edgesOf(poly).map(([p, q]) => Math.hypot(q[0]-p[0], q[1]-p[1])));
   return {...L0, a, mods, cells:subs.reduce((s, x) => s + x.L.cells, 0), walks:0, m2:shoelace(poly), per:perim(poly), lon, ff, poly, feat, ridge:'hip', yr:null, gab:null,
-    face:dirs[0]?.face ?? L0.face, faceN:null, dirs, blockMode:subs.some(s => s.L.blockMode), shortN:subs.reduce((s, x) => s + x.L.shortN, 0), mergeN:subs.reduce((s, x) => s + x.L.mergeN, 0),
+    face:dirs[0]?.face ?? L0.face, faceN:null, dirs, blockMode:subs.some(s => s.L.blockMode), shortN:subs.reduce((s, x) => s + x.L.shortN, 0), smallN:subs.reduce((s, x) => s + (x.L.smallN || 0), 0), mergeN:subs.reduce((s, x) => s + x.L.mergeN, 0),
     hip:{base, k:Math.tan(t), E:E.map(e => ({p:e.p, n:e.n})), faces:subs.map(s => s.f.F), ridge:rl}};
 }
 /* ---------- inverter & string sizing ---------- */
@@ -432,6 +448,8 @@ function sizeOut(o, lim){
   let mods = o.areas.flatMap(L => L.mods); o.cap = mods.length;
   let N = mods.length; if (lim > 0) N = Math.min(N, Math.floor(lim*1000/mod.wp));
   let used = 0;
+  const smallN = o.areas.reduce((s, L) => s + (L.smallN || 0), 0);
+  if (smallN) o.warn.push(`ไม่วางกลุ่มแผงย่อยที่ติดกันน้อยกว่า ${MIN_GRP} แผง รวม ${smallN} แผง (มุมหลังคา/ช่องแคบ — แรงดันไม่พอเข้าช่วง MPPT ของอินเวอร์เตอร์)`);
   if (o.areas.some(L => L.blockMode)){
     // แผงแบบกลุ่ม = สตริงละกลุ่ม, แผงแบบเต็มพื้นที่ = แบ่งเป็นสตริงยาวเท่ากัน (ยาวที่สุดที่ไม่เกินช่วง)
     const strs = [], byBlk = {};
@@ -458,7 +476,7 @@ function sizeOut(o, lim){
   o.mods = mods; o.N = used; o.kwp = used*mod.wp/1000;
   o.kwh = o.areas.reduce((s, L) => s + L.mods.filter(m => m.on).length*mod.wp/1000*c.yield*L.ff, 0);
   for (const L of o.areas) if (L.autoGrid != null) o.warn.push(`${o.areas.length > 1 ? L.a.name + ': ' : ''}หลังคาแคบ — จัด "กลุ่มละ 1 สตริง" ได้แผงไม่พอสตริงขั้นต่ำ (${L.autoGrid} แผง) จึงวางเต็มพื้นที่แทน ได้ ${L.mods.length} แผง (สตริงเดินข้ามแถว/ข้ามฝั่งสัน)`);
-  for (const L of o.areas) if (L.a.mount !== 'ground' && ao(L.a, 'guard') === '0' && L.mods.some(m => m.on)) o.warn.push(`${o.areas.length > 1 ? L.a.name + ': ' : ''}ไม่มีราวกันตกรอบขอบ — งานบนหลังคาต้องใช้ไลฟ์ไลน์ + เข็มขัดนิรภัยตลอดเวลา`);
+  for (const L of o.areas) if (L.a.mount !== 'ground' && ao(L.a, 'guard') === '0' && !areaRes(L.a) && L.mods.some(m => m.on)) o.warn.push(`${o.areas.length > 1 ? L.a.name + ': ' : ''}ไม่มีราวกันตกรอบขอบ — งานบนหลังคาต้องใช้ไลฟ์ไลน์ + เข็มขัดนิรภัยตลอดเวลา`);
   if (o.areas.length && !mods.length) o.warn.push('วางแผงไม่ได้เลย — พื้นที่เล็กเกินไปหรือระยะร่นมากเกินไป');
   if (mods.length && !o.sys) o.warn.push('หาอินเวอร์เตอร์ที่เหมาะสมไม่ได้ — จำนวนแผงน้อยกว่าสตริงขั้นต่ำ หรือลองเปลี่ยนยี่ห้อ/ระบบเฟส');
   if (o.sys){ const s = o.sys;
@@ -875,6 +893,7 @@ function finishDraw(){
     // หลังคามีสัน = เมทัลชีทแนบหลังคา (ถ้าอาคารก่อนหน้าเป็นดาดฟ้า/พื้นดิน ให้เปลี่ยนค่าตั้งต้นตามเมทัลชีท)
     if (pendRoof !== 'none' && a.mount !== 'metal'){ const M = MOUNT.metal; Object.assign(a, {mount:'metal', tilt:M.tilt, orient:M.orient, rows:M.rows, setback:M.setback, height:M.height, walk:M.walk, sun:M.sun}); }
     if (pendRoof !== 'none') a.tilt = pendPitch; }
+  if (a.kind === 'pv' && isRes()) applyCat(a, true);
   if (a.kind === 'pv') pendRoof = null;
   S.areas.push(a); selId = a.id; endDraw(); compute(); renderForms();
   if (a.kind === 'pv' && !S.cat) setTimeout(askCat, 400);
@@ -1164,7 +1183,7 @@ document.addEventListener('change', e => {
   else if (root === 'cinv') S.cinv[k1] = v;
   else if (root === 'area'){ const a = S.areas.find(x => x.id === k1); if (!a) return; a[k2] = v;
     if (k2 === 'mount'){ const M = MOUNT[v]; Object.assign(a, {tilt:M.tilt, orient:M.orient, rows:M.rows, setback:M.setback, height:M.height, walk:M.walk, sun:M.sun});
-      ['group','sgap','ridge','ridgeSb','wk','life','pipe','tray','guard'].forEach(k => delete a[k]); }
+      ['group','sgap','ridge','ridgeSb','wk','life','pipe','tray','guard'].forEach(k => delete a[k]); if (areaRes(a)) applyCat(a, true); }
     if (k2 === 'ot' && OBS[v]){ const T = OBS[v], old = Object.values(OBS).find(o => a.name?.startsWith(o.short + ' '));
       if (old) a.name = a.name.replace(old.short, T.short); Object.assign(a, {h:T.h, clr:isRes() && T.clrRes ? T.clrRes : T.clr});
       if (T.draw === 'pt' && !a.ctr){ const P = projOf(a.pts), xy = a.pts.map(P.xy); a.ctr = P.ll([xy.reduce((s, p) => s + p[0], 0)/xy.length, xy.reduce((s, p) => s + p[1], 0)/xy.length]); }
@@ -1205,7 +1224,10 @@ function catHtml(rc){ const c = rc ? catOf(rc) : S.cat;
 function askCat(){ openDlg(`<h3 style="margin-top:0">โครงการนี้เป็นประเภทไหน?</h3>${catHtml()}<p class="note">เปลี่ยนภายหลังได้ที่แท็บ 2 หรือแท็บ 4</p>`); }
 document.addEventListener('click', e => { const b = e.target.closest('[data-cat]'); if (!b) return;
   const v = b.dataset.cat, per = b.closest('[data-catb]') && R?.groups;
+  const was = new Map(S.areas.filter(a => a.kind === 'pv').map(a => [a.id, areaRes(a)]));
   if (per){ curRC().cat = v; S.cat ||= v; } else { S.cat = v; for (const k in S.rooms || {}) delete S.rooms[k].cat; }   // แท็บ 2 = ทุกอาคาร   // แท็บ 4 แยกอาคาร = ตั้งเฉพาะอาคารที่เลือก
+  // ประเภทอาคารเปลี่ยน → ตั้งค่าการวางแผงตามประเภท (บ้าน: ร่นขอบ 0.2 ม. ไม่มีทางเดิน/ท่อน้ำ, โรงงาน: ค่าตั้งต้นเดิม)
+  S.areas.forEach(a => { if (was.has(a.id) && was.get(a.id) !== areaRes(a)) applyCat(a, areaRes(a)); });
   b.closest('dialog')?.close(); compute(); renderForms(); renderRoom();
   toast((per ? 'อาคารนี้: ' : '') + (v === 'res' ? 'บ้านพักอาศัย — อินเวอร์เตอร์ + ตู้โซลาร์ติดผนัง' : 'โรงงาน/อาคาร — ห้องอินเวอร์เตอร์')); });
 const isRes = () => S.cat === 'res';
@@ -1538,7 +1560,7 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.8.9';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.9.0';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
 const reloadApp = async () => {
