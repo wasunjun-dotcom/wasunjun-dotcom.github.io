@@ -1159,10 +1159,12 @@ function renderChips(){ const el = $('#bldChips'); if (!el) return; const pv = S
   $('#drawPv').textContent = pv.length ? '+ อาคาร' : '+ อาคาร 1'; renderSelBar(); }
 // แถบจัดการพื้นที่ที่เลือกในแท็บ 1 (แตะอาคาร/สิ่งกีดขวางบนแผนที่): ดู · คัดลอก · ลบ · ตั้งค่า  และ  วาง (ที่คัดลอกไว้ แตะแผนที่ได้หลายจุด)
 let clip = null, pasting = false;
+const ridgeOpts = a => [...(a.ridgeLn ? [['line','สันที่ขีด']] : []), ['center','จั่ว'], ['hip','ปั้นหยา'], ['top','เพิงหมาแหงน'], ['none','ไม่มีสัน'], ['flat','ดาดฟ้า']];
 function renderSelBar(){ const el = $('#selBar'); if (!el) return; const a = S.areas.find(x => x.id === selId);
   const ic = a ? (a.kind === 'ex' ? (OBS[a.ot]?.icon || '⬛') : '🏢') : '';
   const sz = a?.kind === 'pv' && a.fill === 'size', Lr = a && R?.areas?.find(x => x.a.id === a.id);
   const fillUi = a?.kind === 'pv' ? `<span class="seg2"><button data-sb="full" class="${sz ? '' : 'on'}">▦ เต็มพื้นที่</button><button data-sb="size" class="${sz ? 'on' : ''}">◧ กำหนดขนาด</button></span>`
+    + (!isRack(a) ? `<label class="kw">🏠 <select data-p="area.${esc(a.id)}.ridge" aria-label="ชนิดหลังคา">${ridgeOpts(a).map(([k, t]) => `<option value="${k}"${k === ao(a, 'ridge') ? ' selected' : ''}>${t}</option>`).join('')}</select></label><button data-sb="ridge">✏️ ขีดสัน</button>` : '')
     + (mdbN() > 1 && mdbBlds().includes(a) ? `<label class="kw">🔌 <select data-p="area.${esc(a.id)}.mdb" aria-label="เชื่อมกับ MDB">${mdbOpts().map(([k, t]) => `<option value="${k}"${k === areaMdb(a) ? ' selected' : ''}>${t}</option>`).join('')}</select></label>` : '')
     + (sz ? `<label class="kw"><input type="number" inputmode="decimal" min="0.5" step="0.5" data-p="area.${esc(a.id)}.kwp" value="${esc(a.kwp)}"> kWp${Lr?.cap0 ? `<small> / เต็มได้ ${fmt(Lr.cap0*R.mod.wp/1000, 1)}</small>` : ''}</label>` : '') : '';
   el.innerHTML = (a ? `<b class="sbn">${ic} ${esc(a.name)}</b>${fillUi}<button data-sb="zoom">🔍 ดู</button><button data-sb="copy">⧉ คัดลอก</button><button data-sb="set">⚙ ตั้งค่า</button><button data-sb="del" class="b-del">🗑 ลบ</button>` : '')
@@ -1178,6 +1180,7 @@ function pasteAt(ll){ if (!clip) return;
 const ctrOf = pts => [pts.reduce((s, p) => s + p[0], 0)/pts.length, pts.reduce((s, p) => s + p[1], 0)/pts.length];
 const stopPaste = () => { pasting = false; document.body.classList.remove('picking'); $('#hint').classList.add('hide'); drawAreas(); };
 document.addEventListener('click', e => { const b = e.target.closest('[data-sb]'); if (!b) return; const act = b.dataset.sb, a = S.areas.find(x => x.id === selId);
+  if (act === 'ridge'){ if (a && !drawing && !picking) startRidge(a); return; }
   if (act === 'paste'){ if (pasting) return stopPaste(); if (drawing || picking) return;
     pasting = true; document.body.classList.add('picking'); $('#hint').textContent = `แตะแผนที่ตรงจุดที่จะวาง ${clip.name} (วางได้หลายจุด) · กด "หยุดวาง" เมื่อเสร็จ`; $('#hint').classList.remove('hide'); drawAreas(); return; }
   if (!a) return;
@@ -1250,6 +1253,14 @@ $('#gps').onclick = () => navigator.geolocation ? navigator.geolocation.getCurre
 $('#drawPv').onclick = startBuilding;
 $('#skipRidge').onclick = () => { if (drawing?.kind !== 'ridge') return; const rf = ridgeFor; endDraw(); ridgeFor = null; pendRidge = null;
   if (!rf){ startDraw('pv'); toast('ไม่มีสัน (ดาดฟ้า) — แตะมุมพื้นที่ทีละจุด'); } };
+// ขีดสันหลังคาของอาคารที่มีอยู่ (แท็บ 1): เลือกอาคารไว้ = ขีดเลย · หลายอาคาร = ถามก่อน
+function startRidge(a){ setTab('map'); setTimeout(() => map.fitBounds(L.polygon(a.pts).getBounds(), {padding:[40,40], maxZoom:20}), 60);
+  ridgeFor = a.id; pendRidge = null; startDraw('ridge'); toast('ขีดสัน ' + a.name + ': แตะปลายสันหลังคา 2 จุด'); }
+$('#ridgeBtn').onclick = () => { const L_ = S.areas.filter(a => a.kind === 'pv' && !isRack(a)), s = L_.find(a => a.id === selId);
+  if (!L_.length) return toast(S.areas.some(a => a.kind === 'pv') ? 'ดาดฟ้า/พื้นดินไม่มีสันหลังคา' : 'กด "+ อาคาร" ก่อน');
+  if (s || L_.length === 1) return startRidge(s || L_[0]);
+  openDlg('<h3 style="margin-top:0">ขีดสันหลังคาอาคารไหน?</h3><div class="rfx">' + L_.map(a => `<button data-rdg="${esc(a.id)}">🏢 ${esc(a.name)}</button>`).join('') + '</div>');
+  document.querySelectorAll('[data-rdg]').forEach(b => b.onclick = () => { $('#dlg').close(); const a = S.areas.find(x => x.id === b.dataset.rdg); if (a) startRidge(a); }); };
 // + สิ่งกีดขวาง → เลือกชนิดก่อน: สกายไลท์/แจ็คหลังคา = ขีดมุม · กล่อง/ต้นไม้ = แตะจุดเดียว
 $('#drawEx').onclick = () => {
   openDlg(`<h3 style="margin-top:0">สิ่งกีดขวางชนิดไหน?</h3><div class="rfx">${Object.entries(OBS).map(([k, T]) =>
@@ -1294,7 +1305,7 @@ function renderForms(){
       ${flat && !grp ? num(`area.${a.id}.rows`, a.rows, 'แผงซ้อนต่อโต๊ะ', '1', 'min="1" max="4"') : flat || grp ? '' : num(`area.${a.id}.walk`, a.walk, 'ทางเดินทุก ๆ (แถว, 0=ไม่มี)', '1', 'min="0"')}
       ${num(`area.${a.id}.setback`, a.setback, 'ระยะร่นจากขอบ (ม.)', '0.1')}
       ${flat ? '' : sel(`area.${a.id}.ridge`, rg, 'สันหลังคา', [...(a.ridgeLn ? [['line','ตามเส้นที่ขีด (แนะนำ)']] : []), ['center','จั่ว — สันกลางหลังคาอัตโนมัติ (ลาด 2 ฝั่ง)'],['hip','ปั้นหยา — สัน+ตะเข้อัตโนมัติ (ลาด 4 ฝั่ง)'],['top','เพิงหมาแหงน — สันขอบด้านเหนือ (ลาดฝั่งเดียว)'],['none','ไม่มีสัน (แผงแนบหลังคา)'],['flat','ดาดฟ้า (ขาตั้งเอียง หันใต้)']])}
-      ${flat ? '' : `<div class="full"><button data-act="ridge" data-id="${a.id}">✏️ ${a.ridgeLn ? 'ขีดสันหลังคาใหม่' : 'ขีดสันหลังคา'}</button></div>`}
+      ${flat ? '' : '<div class="full note">ขีดสันหลังคาเอง: แท็บ 1 ปุ่ม ✏️ ขีดสันหลังคา</div>'}
       ${rg !== 'none' ? num(`area.${a.id}.ridgeSb`, ao(a, 'ridgeSb'), 'ระยะห่างจากสันหลังคา (ม.)', '0.1', 'min="0"') : ''}
       ${rg !== 'none' ? yn('wk', 'ทางเดินตามสัน (XS-32 กว้าง 0.4 ม.)') + yn('life', 'สายไลฟ์ไลน์ตามสัน') +yn('tray', 'รางสายไฟตามสัน (HDG 100×100)') + yn('pipe', 'ท่อน้ำล้างแผง PPR 3/4"') : ''}
       ${g ? '' : sel(`area.${a.id}.guard`, ao(a, 'guard'), 'ราวกันตกรอบขอบ (เสาทุก 3 ม.)', [['1','มี — ติดตั้งใหม่ (คิดใน BOQ)'],['0','ไม่มี — ยังไม่มีราว (แจ้งเตือนความปลอดภัย)'],['na','ไม่ต้องการ']])}
@@ -1397,8 +1408,6 @@ document.addEventListener('change', e => {
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return; const id = b.dataset.id, a = S.areas.find(x => x.id === id);
   if (b.dataset.act === 'del' && a){ S.areas = S.areas.filter(x => x.id !== id); if (selId === id) selId = null; compute(); renderForms(); toast('ลบ ' + a.name + ' แล้ว'); }
-  if (b.dataset.act === 'ridge' && a){ selId = id; setTab('map'); setTimeout(() => map.fitBounds(L.polygon(a.pts).getBounds(), {padding:[40,40], maxZoom:20}), 60);
-    ridgeFor = id; pendRidge = null; startDraw('ridge'); }
   if (b.dataset.act === 'zoom' && a){ selId = id; setTab('map'); setTimeout(() => map.fitBounds(L.polygon(a.pts).getBounds(), {padding:[40,40], maxZoom:20}), 60); drawAreas(); renderForms(); }
 });
 
@@ -1757,7 +1766,7 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.13.0';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.13.1';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
 const reloadApp = async () => {
