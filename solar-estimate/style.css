@@ -256,3 +256,6 @@ tfoot tr.grand td{background:var(--g-main);color:var(--gold-l);font-size:16px}
 
 .mdbrow{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #e5e7eb}.mdbrow>i{width:14px;height:14px;border-radius:4px;flex:none}.mdbrow>span{flex:1;min-width:0}.mdbrow small{display:block;color:#64748b}
 .selbar .kw select{padding:6px;font-size:16px;font-weight:700}
+.selbar .seg2.ori button{gap:6px;font-weight:700}.selbar .seg2.ori small{font-weight:400;margin-left:4px;opacity:.8}
+.seg2.ori i{display:inline-block;border:2px solid currentColor;border-radius:2px;flex:none}.seg2.ori i.pv-p{width:10px;height:16px}.seg2.ori i.pv-l{width:16px;height:10px}
+@media print{.rp-kpi.k4{grid-template-columns:repeat(4,1fr)}.rp-int{display:inline-block;margin-top:8px;background:#b91c1c;color:#fff;border-radius:6px;padding:3px 10px;font-size:11px;font-weight:700}}

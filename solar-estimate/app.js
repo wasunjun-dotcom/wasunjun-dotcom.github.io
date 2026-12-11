@@ -1209,16 +1209,21 @@ function renderChips(){ const el = $('#bldChips'); if (!el) return; const pv = S
 let clip = null, pasting = false;
 const SZ_ROWS = [['0','แถว: อัตโนมัติ'], ...[1,2,3,4,5,6].map(k => [String(k), k + ' แถว'])];
 const ridgeOpts = a => [...(a.ridgeLn ? [['line','สันที่ขีด']] : []), ['center','จั่ว'], ['hip','ปั้นหยา'], ['top','เพิงหมาแหงน'], ['none','ไม่มีสัน'], ['flat','ดาดฟ้า']];
-function renderSelBar(){ const el = $('#selBar'); if (!el) return; const a = S.areas.find(x => x.id === selId);
+// อาคารที่แถบเครื่องมือกำลังคุม: ที่เลือกไว้ หรือถ้ามีอาคารเดียวก็ใช้อาคารนั้นเลย (ไม่ต้องแตะเลือกก่อน)
+const barArea = () => { const a = S.areas.find(x => x.id === selId); if (a) return a; const pv = S.areas.filter(x => x.kind === 'pv'); return pv.length === 1 ? pv[0] : undefined; };
+function renderSelBar(){ const el = $('#selBar'); if (!el) return; const a = barArea();
   const ic = a ? (a.kind === 'ex' ? (OBS[a.ot]?.icon || '⬛') : '🏢') : '';
   const sz = a?.kind === 'pv' && a.fill === 'size', Lr = a && R?.areas?.find(x => x.a.id === a.id);
-  const fillUi = a?.kind === 'pv' ? `<span class="seg2"><button data-sb="full" class="${sz ? '' : 'on'}">▦ เต็มพื้นที่</button><button data-sb="size" class="${sz ? 'on' : ''}">◧ กำหนดขนาด</button></span>`
+  const ori = Lr?.orient || (a?.orient === 'L' ? 'L' : 'P'), nAlt = k => !sz && Lr?.alt ? `<small> ${fmt(Lr.alt[k])} แผง</small>` : '';
+  const fillUi = a?.kind === 'pv' ? `<span class="seg2 ori" role="group" aria-label="ทิศวางแผง"><button data-sb="oriP" class="${ori === 'P' ? 'on' : ''}" title="ด้านยาวของแผงตามแนวลาดหลังคา"><i class="pv-p"></i>แนวตั้ง${nAlt('P')}</button><button data-sb="oriL" class="${ori === 'L' ? 'on' : ''}" title="ด้านยาวของแผงตามแนวสันหลังคา"><i class="pv-l"></i>แนวนอน${nAlt('L')}</button></span><span class="seg2"><button data-sb="full" class="${sz ? '' : 'on'}">▦ เต็มพื้นที่</button><button data-sb="size" class="${sz ? 'on' : ''}">◧ กำหนดขนาด</button></span>`
     + (!isRack(a) ? `<label class="kw">🏠 <select data-p="area.${esc(a.id)}.ridge" aria-label="ชนิดหลังคา">${ridgeOpts(a).map(([k, t]) => `<option value="${k}"${k === ao(a, 'ridge') ? ' selected' : ''}>${t}</option>`).join('')}</select></label><button data-sb="ridge">✏️ ขีดสัน</button>` : '')
     + (mdbN() > 1 && mdbBlds().includes(a) ? `<label class="kw">🔌 <select data-p="area.${esc(a.id)}.mdb" aria-label="เชื่อมกับ MDB">${mdbOpts().map(([k, t]) => `<option value="${k}"${k === areaMdb(a) ? ' selected' : ''}>${t}</option>`).join('')}</select></label>` : '')
     + (sz ? `<label class="kw"><input type="number" inputmode="decimal" min="0.5" step="0.5" data-p="area.${esc(a.id)}.kwp" value="${esc(a.kwp)}"> kWp${Lr?.cap0 ? `<small> / เต็มได้ ${fmt(Lr.cap0*R.mod.wp/1000, 1)}</small>` : ''}</label><label class="kw">☰ <select data-p="area.${esc(a.id)}.szRows" aria-label="จำนวนแถวแผง">${SZ_ROWS.map(([k, t]) => `<option value="${k}"${k === String(a.szRows || '0') ? ' selected' : ''}>${t}</option>`).join('')}</select></label>` : '') : '';
   el.innerHTML = (a ? `<b class="sbn">${ic} ${esc(a.name)}</b>${fillUi}<button data-sb="zoom">🔍 ดู</button><button data-sb="copy">⧉ คัดลอก</button><button data-sb="set">⚙ ตั้งค่า</button><button data-sb="del" class="b-del">🗑 ลบ</button>` : '')
     + (clip ? `<button data-sb="paste" class="${pasting ? 'b-ok on' : 'b-ok'}">${pasting ? '✓ หยุดวาง' : `📋 วาง ${esc(clip.name)}`}</button>` : '');
-  el.classList.toggle('hide', !a && !clip); }
+  const many = !a && S.areas.filter(x => x.kind === 'pv').length > 1;
+  if (many) el.insertAdjacentHTML('afterbegin', '<span class="sbn">👆 แตะอาคาร เพื่อเลือกแผงแนวตั้ง/แนวนอน และตั้งค่าอาคารนั้น</span>');
+  el.classList.toggle('hide', !a && !clip && !many); }
 function pasteAt(ll){ if (!clip) return;
   const c = clip.ctr || ctrOf(clip.pts), dl = ll[0] - c[0], dg = ll[1] - c[1];
   const b = {...JSON.parse(JSON.stringify(clip)), id:uid()}; b.pts = b.pts.map(p => [p[0] + dl, p[1] + dg]);
@@ -1228,11 +1233,13 @@ function pasteAt(ll){ if (!clip) return;
   S.areas.push(b); selId = b.id; compute(); renderForms(); toast(`วาง ${b.name} แล้ว — แตะจุดอื่นเพื่อวางเพิ่ม หรือกด "หยุดวาง"`); }
 const ctrOf = pts => [pts.reduce((s, p) => s + p[0], 0)/pts.length, pts.reduce((s, p) => s + p[1], 0)/pts.length];
 const stopPaste = () => { pasting = false; document.body.classList.remove('picking'); $('#hint').classList.add('hide'); drawAreas(); };
-document.addEventListener('click', e => { const b = e.target.closest('[data-sb]'); if (!b) return; const act = b.dataset.sb, a = S.areas.find(x => x.id === selId);
+document.addEventListener('click', e => { const b = e.target.closest('[data-sb]'); if (!b) return; const act = b.dataset.sb, a = barArea();
   if (act === 'ridge'){ if (a && !drawing && !picking) startRidge(a); return; }
   if (act === 'paste'){ if (pasting) return stopPaste(); if (drawing || picking) return;
     pasting = true; document.body.classList.add('picking'); $('#hint').textContent = `แตะแผนที่ตรงจุดที่จะวาง ${clip.name} (วางได้หลายจุด) · กด "หยุดวาง" เมื่อเสร็จ`; $('#hint').classList.remove('hide'); drawAreas(); return; }
   if (!a) return;
+  if (act === 'oriP' || act === 'oriL'){ a.orient = act === 'oriP' ? 'P' : 'L'; compute(); renderForms(); const Lr = R?.areas?.find(x => x.a.id === a.id), on = Lr ? Lr.mods.filter(m => m.on).length : 0;
+    toast(`${a.name}: แผง${a.orient === 'P' ? 'แนวตั้ง' : 'แนวนอน'} · ใช้ ${fmt(on)} แผง ${fmt(on*getMod().wp/1000, 2)} kWp`); return; }
   if (act === 'full' || act === 'size'){ a.fill = act;
     if (act === 'size' && !(+a.kwp > 0)){ const Lr = R?.areas?.find(x => x.a.id === a.id), full = (Lr?.cap0 || Lr?.mods.length || 0)*(R?.mod?.wp || 600)/1000; a.kwp = Math.max(1, Math.round(full/2)); }
     if (act === 'size') delete a.anc;   // เริ่มกองกลางหลังคา แล้วค่อยลากย้าย
@@ -1741,27 +1748,28 @@ async function layoutImage(wm){
 $('#png2d').onclick = async () => { const u = await layoutImage(true); if (!u) return toast('ยังไม่มีพื้นที่'); download(fname('jpg'), await (await fetch(u)).blob()); };
 
 /* ---------- report (print → PDF) ---------- */
-$('#report').onclick = async () => {
+// kind 'layout' = ผังติดตั้ง + ห้องอินเวอร์เตอร์ (ไม่มีราคา ส่งลูกค้าได้) · 'boq' = รายการและราคา (ใช้ภายใน)
+async function makeReport(kind){ const lay = kind !== 'boq';
   if (!R?.N) return toast('ยังไม่มีผลคำนวณ');
   toast('กำลังสร้างรายงาน…');
-  const img2 = await layoutImage(), img3 = window.V3 ? await V3.snap(R, S) : null, ph = await loadPhotos();
+  const img2 = lay ? await layoutImage() : null, img3 = lay && window.V3 ? await V3.snap(R, S) : null, ph = lay ? await loadPhotos() : {};
   const RMr = R.room, phs = window.ROOM ? ROOM.SLOTS.filter(s => ph[s.k]) : [];
   const oneRoom = (rm, ra, ttl) => `<h2 class="pg">${ttl || roomWord(rm)}</h2><div class="rp-room">${roomSumHtml(ra, rm, phs.length)}${roomInfo(rm)}</div>
     <div class="rp-svg">${ROOM.plan(rm, 700)}</div><div class="rp-legend">${legendHtml(roomKeys(rm))}</div><div class="rp-svg">${ROOM.elev(rm, 700)}</div>`;
-  const roomHtml = RMr ? `${R.groups ? R.groups.map((g, i) => g.room ? oneRoom(g.room, g.roomA, `${roomWord(g.room)} INV${i + 1} — ${esc(g.a.name)} (${RC(g.a.id).type === 'in' ? 'ในอาคาร' : 'นอกอาคาร'})`) : '').join('') : oneRoom(RMr, R.roomA)}
+  const roomHtml = lay && RMr ? `${R.groups ? R.groups.map((g, i) => g.room ? oneRoom(g.room, g.roomA, `${roomWord(g.room)} INV${i + 1} — ${esc(g.a.name)} (${RC(g.a.id).type === 'in' ? 'ในอาคาร' : 'นอกอาคาร'})`) : '').join('') : oneRoom(RMr, R.roomA)}
     ${phs.length ? `<h2 class="pg">ภาพหน้างาน</h2><div class="rp-photos">${phs.map(s => `<figure><img src="${ph[s.k]}" alt=""><figcaption>${esc(s.t)}</figcaption></figure>`).join('')}</div>` : ''}` : '';
   const r = R, sys = r.sys, mod = getMod(), rows = boqRows(); let i = 0;
   const c = S.areas.flatMap(a => a.pts), lat = c.reduce((s,p) => s+p[0], 0)/c.length, lng = c.reduce((s,p) => s+p[1], 0)/c.length;
-  const T0 = boqTotals(rows);
+  const T0 = lay ? null : boqTotals(rows);
   $('#print').innerHTML = `<div class="rp-wm" aria-hidden="true">${`<span>${WM}</span>`.repeat(3)}</div><div class="rp-cover"><div class="rp-brand">SOLAR ESTIMATED BY WASUN.J</div>
-      <h1>ข้อเสนอระบบโซลาร์เซลล์เบื้องต้น</h1><div class="rp-proj">${esc(S.name)}</div>
-      <div class="rp-meta">${S.customer ? esc(S.customer) + ' · ' : ''}วันที่ ${new Date().toLocaleDateString('th-TH', {dateStyle:'long'})} · พิกัด ${lat.toFixed(6)}, ${lng.toFixed(6)}</div></div>
-    <div class="rp-kpi">
+      <h1>${lay ? 'ผังติดตั้งแผงโซลาร์และห้องอินเวอร์เตอร์' : 'รายการอุปกรณ์และราคา (BOQ)'}</h1><div class="rp-proj">${esc(S.name)}</div>
+      <div class="rp-meta">${S.customer ? esc(S.customer) + ' · ' : ''}วันที่ ${new Date().toLocaleDateString('th-TH', {dateStyle:'long'})} · พิกัด ${lat.toFixed(6)}, ${lng.toFixed(6)}</div>${lay ? '' : '<div class="rp-int">เอกสารภายใน — มีต้นทุนและกำไร ห้ามส่งลูกค้า</div>'}</div>
+    <div class="rp-kpi${lay ? ' k4' : ''}">
       <div><b>${fmt(r.kwp,2)}</b><span>kWp กำลังติดตั้ง</span></div>
       <div><b>${fmt(r.N)}</b><span>แผง × ${mod.wp} W</span></div>
       <div><b>${sys.n}</b><span>${esc(sys.multi ? `อินเวอร์เตอร์ (${sys.list.length} อาคาร)` : sys.iv.name)}</span></div>
       <div><b>${fmt(r.kwh/1000,1)}</b><span>MWh/ปี โดยประมาณ</span></div>
-      <div class="gold"><b>${fmt(T0.grand/1e6,2)}</b><span>ล้านบาท รวม VAT</span></div></div>
+      ${lay ? '' : `<div class="gold"><b>${fmt(T0.grand/1e6,2)}</b><span>ล้านบาท รวม VAT</span></div>`}</div>
     <p style="border:1.5px solid #d97706;background:#fff7e0;color:#7c2d12;border-radius:6px;padding:6px 10px;font-size:12px;font-weight:700;margin:8px 0">หมายเหตุ: ${esc(pvNote())}</p>
     <h2>สรุประบบ</h2><table class="rp-sum"><tbody>
     <tr><th>กำลังติดตั้ง</th><td>${fmt(r.kwp,2)} kWp (${fmt(r.N)} แผง × ${mod.wp} W, ${esc(mod.name)})</td></tr>
@@ -1770,21 +1778,25 @@ $('#report').onclick = async () => {
     <tr><th>พลังงานโดยประมาณ</th><td>${fmt(r.kwh)} kWh/ปี (${fmt(S.cfg.yield)} kWh/kWp/ปี ปรับตามทิศ)</td></tr>
     ${r.areas.map(L => `<tr><th>${esc(L.a.name)}</th><td>${esc(MOUNT[L.a.mount].name)} · ${fmtArea(L.m2)} · ${L.mods.filter(m => m.on).length} แผง · เอียง ${L.a.tilt}° หันทิศ${dirName(L.face)} (${fmt(L.face)}°)</td></tr>`).join('')}
     </tbody></table>${bldTable(r, true)}${r.warn.map(w => `<p class="rp-warn">⚠ ${esc(w)}</p>`).join('')}
-    <h2>ผลการผลิตไฟฟ้าโดยประมาณ</h2>${prodHtml(r.kwh, r.kwp, true)}
+    ${lay ? `<h2>ผลการผลิตไฟฟ้าโดยประมาณ</h2>${prodHtml(r.kwh, r.kwp, true)}` : ''}
     ${img2 ? `<h2>ผังวางแผงบนภาพดาวเทียม</h2><img src="${img2}" alt="ผังวางแผง">` : ''}
     ${img3 ? `<h2 class="pg">ภาพจำลอง 3 มิติ</h2><img src="${img3}" alt="ภาพ 3 มิติ"><h3 class="rp-lgh">คำอธิบายสัญลักษณ์</h3><div class="rp-legend big">${legendHtml(legendKeys(RMr ? roomKeys(RMr).filter(k => k !== 'clr') : ['inv','mdb']))}</div>` : ''}
     ${roomHtml}
-    <h2 class="pg">รายการอุปกรณ์และราคาประมาณการ (BOQ)</h2><table class="rp-boq"><thead><tr><th>#</th><th>รายการ</th><th>รายละเอียด</th><th>จำนวน</th><th>หน่วย</th><th>ราคา/หน่วย</th><th>รวม (บาท)</th></tr></thead><tbody>
+    ${lay ? '' : `<h2>รายการอุปกรณ์และราคาประมาณการ (BOQ)</h2><table class="rp-boq"><thead><tr><th>#</th><th>รายการ</th><th>รายละเอียด</th><th>จำนวน</th><th>หน่วย</th><th>ราคา/หน่วย</th><th>รวม (บาท)</th></tr></thead><tbody>
     ${rows.map(s => `<tr class="sec"><th colspan="7">${esc(s.t)}</th></tr>` + s.items.map(it => `<tr><td>${++i}</td><td>${esc(it.name)}</td><td>${esc(it.spec)}${it.note ? ' · ' + esc(it.note) : ''}</td><td style="text-align:right">${fmt(it.qty, it.qty % 1 ? 1 : 0)}</td><td>${esc(it.unit)}</td><td style="text-align:right">${fmt(it.p)}</td><td style="text-align:right">${fmt(it.sum)}</td></tr>`).join('')
       + `<tr><td colspan="6" style="text-align:right">รวม${esc(s.t.replace(/^\d+\.\s*/, ' '))}</td><td style="text-align:right"><b>${fmt(s.sum)}</b></td></tr>`).join('')}
     </tbody><tfoot>${(() => { const T = boqTotals(rows); return [['รวมต้นทุนทั้งหมด', T.cost], [`กำไรและค่าดำเนินการ ${T.mk}%`, T.sell - T.cost], [`ราคาขายก่อน VAT (${fmt(T.perWp,2)} บาท/Wp)`, T.sell], [`VAT ${T.vat}%`, T.tax], ['ราคารวมทั้งสิ้น', T.grand]]
       .map(([a, b], j, arr) => `<tr${j === arr.length - 1 ? ' class="grand"' : ''}><th colspan="6" style="text-align:right">${a}</th><th style="text-align:right">${fmt(b)}</th></tr>`).join(''); })()}</tfoot></table>
-    <p style="font-size:10px;color:#666">ราคาเป็นราคาตลาดโดยประมาณ ${esc(window.PRICE_DATE)} ไม่รวม VAT ใช้ประเมินงบเบื้องต้น ต้องขอใบเสนอราคาจากผู้จำหน่ายก่อนเสนอราคาจริง</p>
+    <p style="font-size:10px;color:#666">ราคาเป็นราคาตลาดโดยประมาณ ${esc(window.PRICE_DATE)} ไม่รวม VAT ใช้ประเมินงบเบื้องต้น ต้องขอใบเสนอราคาจากผู้จำหน่ายก่อนเสนอราคาจริง</p>`}
     <p style="font-size:10px;color:#666">เอกสารประเมินเบื้องต้นจากภาพดาวเทียม ระยะอาจคลาดเคลื่อน 0.5–2 ม. ต้องสำรวจหน้างาน ตรวจโครงสร้าง และออกแบบยืนยัน (PVsyst/แบบไฟฟ้า) ก่อนเสนอราคาจริง</p>
     <p style="font-size:11px;color:#7c2d12;font-weight:700">หมายเหตุ: ${esc(pvNote())}</p>
     <div class="rp-foot">Solar estimated by Wasun.j</div>`;
+  // ชื่อหน้าเว็บ = ชื่อไฟล์ PDF ที่ระบบตั้งให้
+  const old = 'Solar estimated by Wasun.j'; document.title = `${lay ? 'ผังติดตั้ง' : 'BOQ-ภายใน'}_${fname('')}`.replace(/\.$/, '');
+  addEventListener('afterprint', () => setTimeout(() => { document.title = old; }, 3000), {once:true});
   setTimeout(() => window.print(), 300);
-};
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-rep]'); if (b) makeReport(b.dataset.rep); });
 
 /* ---------- projects ---------- */
 function openDlg(html){ $('#dlgBody').innerHTML = html; $('#dlg').showModal(); }
@@ -1828,7 +1840,7 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.14.1';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.15.0';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
 const reloadApp = async () => {
