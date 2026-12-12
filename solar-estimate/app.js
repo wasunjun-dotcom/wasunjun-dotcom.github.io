@@ -1687,9 +1687,6 @@ function summaryJson(){
     cost_summary:(() => { const T = boqTotals(boqRows()); return {cost_thb:T.cost, markup_pct:T.mk, sell_ex_vat_thb:T.sell, thb_per_wp:+T.perWp.toFixed(2), vat_pct:T.vat, grand_total_thb:T.grand,
       price_basis:`ราคาอ้างอิงตลาดโดยประมาณ ${window.PRICE_DATE} ไม่รวม VAT`}; })(), note:pvNote(), warnings:r.warn};
 }
-$('#claude').onclick = async () => { const t = 'ช่วยตรวจและประเมินราคาจากข้อมูลประเมินเบื้องต้นนี้ (Solar estimated by Wasun.j):\n' + JSON.stringify(summaryJson(), null, 1);
-  try { await navigator.clipboard.writeText(t); toast('คัดลอกแล้ว — วางในแชท Claude ได้เลย'); }
-  catch(e){ openDlg(`<h3>คัดลอกข้อความนี้</h3><textarea style="width:100%;height:50vh;font-size:13px">${esc(t)}</textarea><p><button onclick="this.closest('dialog').close()">ปิด</button></p>`); } };
 
 /* ---------- 2D layout image ---------- */
 function bboxLL(pad){ const all = S.areas.flatMap(a => a.pts); const P = projOf(all);
@@ -1840,7 +1837,7 @@ if (S.areas.length) map.fitBounds(L.polygon(S.areas.flatMap(a => a.pts)).getBoun
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- เลขเวอร์ชัน + ปุ่มโหลดใหม่ (มือถือค้าง / เน็ตหลุด / ยังเห็นเวอร์ชันเก่า) ---------- */
-const APP_VER = '1.15.0';   // ให้ตรงกับ C ใน sw.js
+const APP_VER = '1.15.1';   // ให้ตรงกับ C ใน sw.js
 $('#ver').textContent = 'v' + APP_VER;
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './data.js', './room.js', './view3d.js', './manifest.json', './sw.js'];
 const reloadApp = async () => {
